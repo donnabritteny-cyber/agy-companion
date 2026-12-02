@@ -43,7 +43,7 @@
 
 ## Multi-Plugin Coexistence
 
-The screenshot below shows **Agy Companion** running alongside **Agy Powertools** (`agy-powertools`: top navigation actions, `Running` sidebar group, composer companions) and **Obsidian Prism** (`obsidian-prism`: custom frosted theme styling) with matched sidebar dividers and zero layout collisions.
+The showcase below illustrates **Agy Companion** running alongside **Agy Powertools** (`agy-powertools`: `Powertools` nav entry, `Running` sidebar group, titlebar trigger) and **Obsidian Prism** (`obsidian-prism`: Daylight Crystal optical theme, elevated frosted composer, and interactive composer pixel mascots) with aligned sidebar dividers and zero layout collisions.
 
 ![Agy Companion running cleanly alongside Agy Powertools and Obsidian Prism](./assets/showcase-coexistence.png)
 

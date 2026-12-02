@@ -43,9 +43,9 @@
 
 ## 多插件共存效果
 
-下图展示了 **Agy Companion** 在原生 Antigravity 之外，与 **Agy Powertools**（`agy-powertools`：顶部工具栏、`进行中` 运行组与底部像素宠物）以及 **Obsidian Prism**（`obsidian-prism`：磨砂主题美化）同时启用时的实际共存效果——侧栏分割线、字距与层级自然衔接，互不冲突。
+下图展示了 **Agy Companion** 在原生 Antigravity 之外，与 **Agy Powertools**（`agy-powertools`：`Powertools` 导航入口、`Running` 侧栏运行组与顶栏快捷入口）以及 **Obsidian Prism**（`obsidian-prism`：白昼冷晶主题、悬浮磨砂输入框与交互像素宠物）同时启用时的界面共存效果——侧栏分割线、字距与层级自然衔接，互不冲突。
 
-![Agy Companion 与 Agy Powertools、Obsidian Prism 多插件共存实拍截图](./assets/showcase-coexistence.png)
+![Agy Companion 与 Agy Powertools、Obsidian Prism 多插件共存效果展示](./assets/showcase-coexistence.png)
 
 ## 平台支持矩阵
 
