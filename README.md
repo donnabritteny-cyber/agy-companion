@@ -4,6 +4,8 @@
 
 **Agy Companion** 是一个面向 Antigravity 的开源原生 Sidecar UI 插件，零外部运行时依赖（Node >= 22）、零后台轮询、按模块自由开关，MIT 开源协议。
 
+![Agy Companion 浅色与深色双主题总览：左下角双弧额度卡、多账号切换浮层与 GCP 赠金详情卡](./assets/showcase-hero.png)
+
 ## 核心功能
 
 ### 1. 左下角账户与双弧额度卡
@@ -24,6 +26,8 @@
 - 支持侧栏 `+` 快速录入、消息旁书签按钮一键收藏、显式前缀（如 `TODO:` / `跟进:`）本地捕获（带撤销），点击跳转原对话 `/c/<conversationId>` 或点击「继续推进」将事项带入当前输入框。
 - 支持自然语言记录：当已安装并登录 Antigravity CLI 时通过 Hydrogen Low 提炼短标题与备注，纯记录保存后即结束本轮，混合指令其余开发部分沿用当前编排器；CLI 不可用时自动走内置 `agy-companion-memo` MCP 工具保存。
 
+![侧栏跟进快捷列表与右侧 Bento 工作台概览](./assets/showcase-followup.png)
+
 ### 4. 跨会话本地项目记忆
 - 打开「**跟进 → 项目记忆**」，选择项目或输入工作区绝对路径，点击「打开」编辑并保存启动摘要（清空保存即可停止注入）。
 - 按规范化目录路径哈希隔离保存至 `project-memory/<项目哈希>/index.md`，采用保守的 `384` UTF-8 字节上限。
@@ -34,6 +38,14 @@
   - **独立功能开关（可二选一）**：分别控制**左下角账号卡片**与**跟进功能**；关闭左下角卡片会立即退回 Antigravity 原生设置按钮，关闭跟进会即时卸载侧栏入口与轮次挂件并保持共享样式完整。
   - **Pro 标签样式切换**：提供带微型对比预览的「**珠光 (`pearl`)** / **描边 (`tinted`)**」分段选项，实时联动左下角卡片与切换弹窗中的会员胶囊。
   - 配置同时写入 `localStorage` 与插件 `state.json`，即改即生效。
+
+![设置外观中的 Agy Companion 开关卡片与珠光 / 描边徽章样式对比](./assets/showcase-settings.png)
+
+## 多插件共存效果
+
+下图展示了 **Agy Companion** 在原生 Antigravity 之外，与 **Agy Powertools**（`agy-powertools`：顶部工具栏、`进行中` 运行组与底部像素宠物）以及 **Obsidian Prism**（`obsidian-prism`：磨砂主题美化）同时启用时的实际共存效果——侧栏分割线、字距与层级自然衔接，互不冲突。
+
+![Agy Companion 与 Agy Powertools、Obsidian Prism 多插件共存实拍截图](./assets/showcase-coexistence.png)
 
 ## 平台支持矩阵
 
@@ -54,7 +66,7 @@ agy-companion/
 ├── mcp_config.json                # agy-companion-memo MCP 服务配置
 ├── package.json                   # 零运行时依赖，Node >= 22
 ├── rules/AGENTS.md                # 全局备忘触发路由规则
-├── assets/logo.svg                # 双主题高对比度插件图标
+├── assets/                        # 插件 SVG 图标与双主题 / 共存演示截图
 ├── sidecars/daemon/
 │   ├── sidecar.json               # 托管 Sidecar 配置
 │   └── main.mjs                   # 守护进程：CDP 热注入与 RPC 路由

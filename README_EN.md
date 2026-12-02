@@ -4,6 +4,8 @@
 
 **Agy Companion** is a zero-dependency (Node >= 22) open-source native Sidecar UI plugin for Antigravity, built for zero background polling, modular toggles, and clean multi-plugin coexistence under the MIT License.
 
+![Agy Companion Light & Dark theme overview: profile card, manual account switcher, and GCP credits popover](./assets/showcase-hero.png)
+
 ## Features
 
 ### 1. Sidebar Profile & Dual-Arc Quota / GCP Credit Card
@@ -24,6 +26,8 @@
 - Supports `+` quick add, per-turn bookmark buttons, lightweight prefix capture (`TODO:` / `FOLLOW UP:` with instant Undo), `/c/<conversationId>` jump, and explicit **Continue** composer insertion.
 - Supports natural-language capture: when Antigravity CLI is signed in, Hydrogen Low drafts a short title and note (memo-only requests finish cleanly; mixed requests let the orchestrator continue coding); otherwise falls back to the bundled `agy-companion-memo` MCP server.
 
+![Sidebar Follow-up quick list and Bento workbench overview](./assets/showcase-followup.png)
+
 ### 4. Cross-Session Local Project Memory
 - In **Follow up → Project Memory**, pick a workspace or enter its directory path, click **Open**, and save a startup summary (save empty text to stop injecting).
 - Stored per canonical directory hash in `project-memory/<project-hash>/index.md` under a conservative `384`-byte UTF-8 budget.
@@ -34,6 +38,14 @@
   - **Independent Module Toggles**: Enable or disable **Profile & account card** and **Follow up** independently (run one or both; turning off the profile card restores the native Settings button immediately while keeping shared styles active for Follow up).
   - **Pro Badge Style Selector**: Switch live between **Pearl** (`pearl`) and **Tinted** (`tinted`) with inline swatches syncing across both the sidebar card and the account switcher.
   - Preferences persist via both `localStorage` and host `state.json`.
+
+![Agy Companion card inside Settings → Appearance alongside Pearl vs Tinted badge variants](./assets/showcase-settings.png)
+
+## Multi-Plugin Coexistence
+
+The screenshot below shows **Agy Companion** running alongside **Agy Powertools** (`agy-powertools`: top navigation actions, `Running` sidebar group, composer companions) and **Obsidian Prism** (`obsidian-prism`: custom frosted theme styling) with matched sidebar dividers and zero layout collisions.
+
+![Agy Companion running cleanly alongside Agy Powertools and Obsidian Prism](./assets/showcase-coexistence.png)
 
 ## Platform Support
 
@@ -54,7 +66,7 @@ agy-companion/
 ├── mcp_config.json                # agy-companion-memo MCP server config
 ├── package.json                   # Zero runtime deps, Node >= 22
 ├── rules/AGENTS.md                # Global memo routing rule
-├── assets/logo.svg                # Dual-theme vector plugin logo
+├── assets/                        # SVG plugin logo & Light/Dark/coexistence showcase screenshots
 ├── sidecars/daemon/
 │   ├── sidecar.json               # Managed Sidecar config
 │   └── main.mjs                   # Daemon entry: CDP hot-reload & RPC router
