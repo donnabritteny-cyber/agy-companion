@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <defs>
+    <linearGradient id="ag-cmp-arc-top" x1="20" y1="24" x2="108" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#8B5CF6"/>
+    </linearGradient>
+    <linearGradient id="ag-cmp-arc-bot" x1="20" y1="76" x2="108" y2="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#06B6D4"/>
+    </linearGradient>
+    <linearGradient id="ag-cmp-star" x1="44" y1="44" x2="84" y2="84" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#60A5FA"/>
+      <stop offset="50%" stop-color="#A78BFA"/>
+      <stop offset="100%" stop-color="#34D399"/>
+    </linearGradient>
+  </defs>
+  <!-- Subtle neutral ring track with ~10% outer margin so both light and dark themes stay crisp -->
+  <path d="M 24.4 42.3 A 44 44 0 0 1 103.6 42.3" stroke="#94A3B8" stroke-opacity="0.28" stroke-width="11" stroke-linecap="round"/>
+  <path d="M 24.4 42.3 A 44 44 0 0 1 92.8 30.8" stroke="url(#ag-cmp-arc-top)" stroke-width="11" stroke-linecap="round"/>
+  <path d="M 20.6 71.2 A 44 44 0 0 0 107.4 71.2" stroke="#94A3B8" stroke-opacity="0.28" stroke-width="11" stroke-linecap="round"/>
+  <path d="M 20.6 71.2 A 44 44 0 0 0 88.0 100.9" stroke="url(#ag-cmp-arc-bot)" stroke-width="11" stroke-linecap="round"/>
+  <!-- 4-point sparkle -->
+  <path d="M 64 40 C 66.2 53.8 74.2 61.8 88 64 C 74.2 66.2 66.2 74.2 64 88 C 61.8 74.2 53.8 66.2 40 64 C 53.8 61.8 61.8 53.8 64 40 Z" fill="url(#ag-cmp-star)"/>
+</svg>

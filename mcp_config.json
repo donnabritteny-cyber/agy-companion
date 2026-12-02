@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "agy-companion-memo": {
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/src/host/memo-mcp-server.mjs"]
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "command": "node",
+  "args": [
+    "main.mjs"
+  ],
+  "restart_policy": "always",
+  "display_name": "Agy Companion Daemon",
+  "description": "Zero-polling CDP UI injector, local GCP credit usage ledger, and lifecycle daemon for Agy Companion.",
+  "has_web_ui": false
+}

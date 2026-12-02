@@ -1,0 +1,12 @@
+{
+  "name": "agy-companion",
+  "displayName": "Agy Companion",
+  "version": "0.1.0",
+  "description": "Minimalist account profile & dual-arc quota/GCP credit card, sidebar follow-up list, and prompt-cache-safe local project memory for Antigravity.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Calibrate my current and total GCP credit balances in the profile card",
+    "Switch the sidebar quota ring between Subscription and GCP Credit mode",
+    "Check whether Agy Companion coexists cleanly with my installed UI plugins"
+  ]
+}
