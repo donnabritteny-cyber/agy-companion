@@ -4,7 +4,9 @@
 
 **Agy Companion** 是一个面向 Antigravity 的开源原生 Sidecar UI 插件，零外部运行时依赖（Node >= 22）、零后台轮询、按模块自由开关，MIT 开源协议。
 
-![Agy Companion 浅色与深色双主题总览：左下角双弧额度卡、多账号切换浮层与 GCP 赠金详情卡](./assets/showcase-hero.png)
+![Agy Companion 20 秒交互功能演示](./assets/demo-zh.webp)
+
+> 🎬 完整 1080p 高清带配乐视频：[中文版 MP4](https://github.com/donnabritteny-cyber/agy-companion/releases/download/v0.1.0/agy-companion-launch-zh.mp4) · [English MP4](https://github.com/donnabritteny-cyber/agy-companion/releases/download/v0.1.0/agy-companion-launch-en.mp4)
 
 ## 核心功能
 
@@ -14,12 +16,16 @@
 - **GCP 赠金模式**：自动识别 `usesGcpTos` 或手动切换；悬停详情卡点击右上角齿轮即可校准「当前在用赠金（剩余 / 总额）」与「总赠金（剩余 / 总额）」，并基于本地 `~/.gemini/antigravity/conversations/*.db` 增量 Token 与内置定价表估算倒扣（不依赖 `gcloud` / BigQuery）。
 - **视觉兼容与避让**：适配浅色 / 深色主题与侧栏折叠态；内置防翻译补丁属性；检测到 `agy-powertools` 账号切换器（`[data-agy-account-switcher]`）时主动避让。
 
+![左下角双弧额度环上下分区悬停实时聚焦：浅色订阅模式（5 小时 / 周额度）与深色 GCP 赠金模式](./assets/showcase-hero.png)
+
 ### 2. 手动多账号切换（macOS）
 - 点击左下角个人卡片弹出紧凑型 Material 3 分段卡片菜单（`276px` 实色浮层）：
   - **主账号卡**：渐变付费头像光环、内联等级胶囊、`5H / 周` 切换、手动刷新，以及 `Gemini` / `Claude/GPT` 无边框细线进度条（低额度自动高亮告警）。
   - **其余账号列表**：紧凑对比 `G` / `C` 余量并支持跨重置窗口自动恢复显示；悬停显现两步确认移除按钮（当前活跃账号不可移除）。
   - **严格仅手动切换**：绝不做无感知后台自动切号；若检测到当前有对话轮次正在运行，切换前弹出内联二次确认提示；支持原生 `loginWithRedirect` 流程直接「添加其他账号」及底部跳转原生「设置」。
 - **安全与隔离**：备份凭据存储于独立的 macOS 钥匙串服务（`agy-companion-account`），采用 stdin/JXA 写入且内置 Apple Partition ACL；持久化清单 `plugin_data/agy-companion/accounts.json` 权限为 `0o600`，渲染层绝不读取或持有原始凭据，仅保留非敏感 `credHash` 用于一致性校验。
+
+![手动多账号切换分段浮层：浅色（5H 视图）与深色（7D 视图）](./assets/showcase-accounts.png)
 
 ### 3. 侧栏「跟进」工作台与快捷列表
 - 在 `Powertools` 下方提供原生同级「跟进」导航入口开启右侧工作台，同时保留左侧栏可折叠快捷跟进列表；零后台模型扫描。
@@ -66,7 +72,7 @@ agy-companion/
 ├── mcp_config.json                # agy-companion-memo MCP 服务配置
 ├── package.json                   # 零运行时依赖，Node >= 22
 ├── rules/AGENTS.md                # 全局备忘触发路由规则
-├── assets/                        # 插件 SVG 图标与双主题 / 共存演示截图
+├── assets/                        # 插件 SVG 图标、交互演示动图与双主题 / 共存截图
 ├── sidecars/daemon/
 │   ├── sidecar.json               # 托管 Sidecar 配置
 │   └── main.mjs                   # 守护进程：CDP 热注入与 RPC 路由

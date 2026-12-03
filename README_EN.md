@@ -4,7 +4,9 @@
 
 **Agy Companion** is a zero-dependency (Node >= 22) open-source native Sidecar UI plugin for Antigravity, built for zero background polling, modular toggles, and clean multi-plugin coexistence under the MIT License.
 
-![Agy Companion Light & Dark theme overview: profile card, manual account switcher, and GCP credits popover](./assets/showcase-hero.png)
+![Agy Companion 20s interactive feature demo](./assets/demo-en.webp)
+
+> 🎬 Watch or download full 1080p MP4 with audio: [English MP4](https://github.com/donnabritteny-cyber/agy-companion/releases/download/v0.1.0/agy-companion-launch-en.mp4) · [中文版 MP4](https://github.com/donnabritteny-cyber/agy-companion/releases/download/v0.1.0/agy-companion-launch-zh.mp4)
 
 ## Features
 
@@ -14,12 +16,16 @@
 - **GCP Credit Mode**: Auto-detects `usesGcpTos` or accepts manual override; click the gear button in the hover popover to calibrate **Current Credit (Remaining / Total)** and **Total Credit (Remaining / Total)**. Deducts estimated USD spend strictly on-demand from local SQLite `conversations/*.db` token metadata with zero cloud dependencies (`gcloud` / BigQuery not required).
 - **Theme & Coexistence**: Light/Dark theme support, collapsed sidebar layout, host translation-patch skip attributes, and automatic yield when `agy-powertools` account switcher (`[data-agy-account-switcher]`) is active.
 
+![Bottom-left split-zone dual-arc hover focus: Light Subscription mode (5h / Weekly limits) and Dark GCP Credits mode](./assets/showcase-hero.png)
+
 ### 2. Manual Multi-Account Switcher (macOS)
 - Clicking the bottom-left profile card opens a compact (`276px`), opaque Material 3 segmented-card popover:
   - **Active Hero Card**: Gradient-ringed avatar, inline tier pill, `5H / 7D` window toggle, manual refresh, and crisp `Gemini` / `Claude/GPT` hairline meters (with amber/red low-quota states).
   - **Account List**: Compact `G` / `C` percentage readouts with automatic post-reset recovery estimates for inactive accounts, plus a subtle hover-revealed two-step remove action.
   - **Strict Manual-Only Control**: Zero surprise background auto-switching; prompts inline confirmation before switching if any conversation turn is running; supports **Add another account** via native `loginWithRedirect` and a **Settings** entry forwarding to the native Settings trigger.
 - **Credential Isolation**: Backed-up credentials live in an isolated macOS Keychain service (`agy-companion-account`) written via stdin/JXA with Apple Partition ACLs. Metadata is persisted atomically to `plugin_data/agy-companion/accounts.json` (`0o600`), and raw credentials are never exposed to the renderer process.
+
+![Manual multi-account switcher segmented popover in Light (5H) and Dark (7D) themes](./assets/showcase-accounts.png)
 
 ### 3. Sidebar "Follow up" Workbench & Quick List
 - Adds a native-styled sidebar navigation item (**Follow up**) below Powertools to open a dedicated right-pane workbench alongside a collapsible inline sidebar list, with zero background LLM scanning.
@@ -66,7 +72,7 @@ agy-companion/
 ├── mcp_config.json                # agy-companion-memo MCP server config
 ├── package.json                   # Zero runtime deps, Node >= 22
 ├── rules/AGENTS.md                # Global memo routing rule
-├── assets/                        # SVG plugin logo & Light/Dark/coexistence showcase screenshots
+├── assets/                        # SVG plugin logo, interactive demo animations, and Light/Dark/coexistence screenshots
 ├── sidecars/daemon/
 │   ├── sidecar.json               # Managed Sidecar config
 │   └── main.mjs                   # Daemon entry: CDP hot-reload & RPC router
