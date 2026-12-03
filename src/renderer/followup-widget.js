@@ -639,6 +639,15 @@
       }
     }
 
+    function cleanupStaleNodes(selector, keepEl = null) {
+      const nodes = doc?.querySelectorAll?.(selector);
+      if (!nodes) return;
+      for (let i = 0; i < nodes.length; i++) {
+        const node = nodes[i];
+        if (node && node !== keepEl) node.remove?.();
+      }
+    }
+
     // --- Mount #1: Native Sidebar Nav Entry (above Customizations & Powertools) ---
     function ensureNavDom() {
       if (!doc || navBtnEl?.isConnected) return navBtnEl;
@@ -691,6 +700,7 @@
       const custAnchor = directChildIn(navParent, customizations);
       const btn = ensureNavDom();
       if (!btn) return;
+      cleanupStaleNodes(`[data-testid="${NAV_TESTID}"]`, btn);
       if (custAnchor) {
         if (btn.parentElement !== navParent || btn.nextSibling !== custAnchor) {
           navParent.insertBefore(btn, custAnchor);
@@ -2072,6 +2082,7 @@
 
       const widget = ensureWidgetDom();
       if (!widget) return;
+      cleanupStaleNodes(`[data-testid="${WIDGET_TESTID}"]`, widget);
 
       const runningGroup = doc.querySelector('[data-agy-powertools-root="sidebar-running-group"]');
       const runningInOuter = runningGroup && runningGroup.parentElement === anchorParent ? runningGroup : null;
@@ -2129,6 +2140,7 @@
       const toolbars = doc.querySelectorAll('[data-testid="cascade-system-message-toolbar"]');
       for (const bar of toolbars) {
         if (bar.querySelector?.('[data-testid="ag-cmp-fu-turn-btn"]')) continue;
+        if (bar.closest?.('[data-ag-cmp-voice-hidden="1"], [data-ag-cmp-voice-clean="1"]')) continue;
         const btn = doc.createElement('button');
         btn.type = 'button';
         btn.className = 'ag-cmp-fu-turn-btn';

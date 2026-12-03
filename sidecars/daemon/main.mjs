@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync, realpathSync, watch } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAccountsStore } from '../../src/host/accounts-store.mjs';
 import { startCdpBridge } from '../../src/host/cdp-bridge.mjs';
@@ -195,18 +195,44 @@ export async function runDaemon() {
   });
 
   let syncTimer = 0;
+  let turnSyncTimer = 0;
+  let lastTurnFinishedAt = 0;
   let dataWatcher = null;
+
+  function readTurnFinishedMarker() {
+    try {
+      const parsed = JSON.parse(readFileSync(join(dataDir, 'turn-finished.json'), 'utf8'));
+      const ts = Number(parsed?.finishedAtMs);
+      if (Number.isFinite(ts) && ts > lastTurnFinishedAt) {
+        return { ...parsed, finishedAtMs: ts };
+      }
+    } catch {}
+    return null;
+  }
+
   try {
     dataWatcher = watch(dataDir, (_eventType, filename) => {
-      if (filename && String(filename) !== 'followups.json') return;
-      clearTimeout(syncTimer);
-      syncTimer = setTimeout(() => {
-        try {
-          if (followupStore.reload()) {
-            void bridge.broadcastFollowups(followupStore.list());
+      const name = filename ? String(filename) : '';
+      if (!name || name === 'followups.json') {
+        clearTimeout(syncTimer);
+        syncTimer = setTimeout(() => {
+          try {
+            if (followupStore.reload()) {
+              void bridge.broadcastFollowups(followupStore.list());
+            }
+          } catch {}
+        }, 120);
+      }
+      if (!name || name === 'turn-finished.json') {
+        clearTimeout(turnSyncTimer);
+        turnSyncTimer = setTimeout(() => {
+          const marker = readTurnFinishedMarker();
+          if (marker) {
+            lastTurnFinishedAt = marker.finishedAtMs;
+            void bridge.broadcastTurnFinished(marker);
           }
-        } catch {}
-      }, 120);
+        }, 80);
+      }
     });
   } catch {
     dataWatcher = null;
@@ -214,6 +240,7 @@ export async function runDaemon() {
 
   const shutdown = async () => {
     clearTimeout(syncTimer);
+    clearTimeout(turnSyncTimer);
     try {
       dataWatcher?.close();
     } catch {}

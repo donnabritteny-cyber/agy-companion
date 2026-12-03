@@ -312,6 +312,14 @@ export function startCdpBridge({
     );
   }
 
+  async function broadcastTurnFinished(payload = {}) {
+    if (stopped) return;
+    const expr = `try { globalThis.__agCompanion?.notifyTurnFinished?.(${JSON.stringify(payload)}); } catch {}`;
+    await Promise.allSettled(
+      Array.from(clients.values()).map((client) => client.send('Runtime.evaluate', { expression: expr })),
+    );
+  }
+
   if (watchRenderer) {
     try {
       watcher = watch(join(rootDir, 'src', 'renderer'), () => {
@@ -364,6 +372,7 @@ export function startCdpBridge({
     poll,
     hotReloadAll,
     broadcastFollowups,
+    broadcastTurnFinished,
     clientCount: () => clients.size,
   };
 }

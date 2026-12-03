@@ -12,7 +12,7 @@
 
 ### 1. 左下角账户与双弧额度卡
 - 展示 `26px` 头像、昵称、订阅等级胶囊（Ultra / Pro / Plus / Team / Free / GCP，支持**珠光 / 描边**切换）、邮箱与 `24px` 分区双弧环；鼠标在双弧环上下区域轻划可独立聚焦查看 **5 小时额度**与**周额度**详情。
-- **订阅模式**：零后台定时轮询，仅在挂载首拉、每轮回复结束 1.2 秒后刷新，以及鼠标悬停且距上次刷新满 10 秒时按需刷新。
+- **订阅模式**：零后台定时轮询，仅在挂载首拉、官方 `Stop` 钩子/轮次结束 `1.2` 秒后自动刷新（若服务端尚未入账则在 `3.5` 秒后自动补拉一次），以及鼠标悬停且距上次刷新满 `2.5` 秒时即时更新。
 - **GCP 赠金模式**：自动识别 `usesGcpTos` 或手动切换；悬停详情卡点击右上角齿轮即可校准「当前在用赠金（剩余 / 总额）」与「总赠金（剩余 / 总额）」，并基于本地 `~/.gemini/antigravity/conversations/*.db` 增量 Token 与内置定价表估算倒扣（不依赖 `gcloud` / BigQuery）。
 - **视觉兼容与避让**：适配浅色 / 深色主题与侧栏折叠态；内置防翻译补丁属性；检测到 `agy-powertools` 账号切换器（`[data-agy-account-switcher]`）时主动避让。
 
@@ -41,7 +41,7 @@
 
 ### 5. 原生「设置 → 外观」配置卡片
 - 在 Antigravity 原生「**设置 → 外观**」底部自动挂载可折叠 **Agy Companion** 卡片：
-  - **独立功能开关（可二选一）**：分别控制**左下角账号卡片**与**跟进功能**；关闭左下角卡片会立即退回 Antigravity 原生设置按钮，关闭跟进会即时卸载侧栏入口与轮次挂件并保持共享样式完整。
+  - **独立功能开关**：分别控制**左下角账号卡片**、**跟进功能**与**语音通话球体**（通话时将原生控制条优雅收纳为可拖拽悬浮墨蓝/普蓝 3D 轻盈星阵粒子球，具多轴非重复有机流场运动：说话轻盈游走缩放、思考时纯净旋流并散出零散细碎呼吸微粒，悬停展开控制胶囊并自动规避像素宠物遮挡）。
   - **Pro 标签样式切换**：提供带微型对比预览的「**珠光 (`pearl`)** / **描边 (`tinted`)**」分段选项，实时联动左下角卡片与切换弹窗中的会员胶囊。
   - 配置同时写入 `localStorage` 与插件 `state.json`，即改即生效。
 
@@ -68,7 +68,7 @@
 ```text
 agy-companion/
 ├── plugin.json                    # Antigravity 官方插件清单
-├── hooks.json                     # SessionStart 与 PreInvocation 钩子定义
+├── hooks.json                     # SessionStart、PreInvocation 与 Stop 钩子定义
 ├── mcp_config.json                # agy-companion-memo MCP 服务配置
 ├── package.json                   # 零运行时依赖，Node >= 22
 ├── rules/AGENTS.md                # 全局备忘触发路由规则
@@ -78,7 +78,7 @@ agy-companion/
 │   └── main.mjs                   # 守护进程：CDP 热注入与 RPC 路由
 ├── src/
 │   ├── host/                      # Host 侧：路径解析、存储、定价、SQLite 读取、CDP 桥、钥匙串凭据库、账号状态机、macOS 重启、MCP 服务
-│   └── renderer/                  # Renderer 侧：样式表、4 语种 i18n、个人资料与切号弹窗、跟进工作台、引导与外观设置卡片
+│   └── renderer/                  # Renderer 侧：样式表、4 语种 i18n、个人资料与切号弹窗、跟进工作台、语音粒子球与外观设置卡片
 ├── scripts/                       # install.sh / install.ps1 / uninstall.sh / 钩子与语法检查脚本
 └── tests/                         # node:test 单元测试与开源卫生检查
 ```

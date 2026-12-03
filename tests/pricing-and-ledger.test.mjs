@@ -221,17 +221,19 @@ test('monthly recurring grant accrues on total credits only and clamps month-end
   }
 });
 
-test('store validates and persists enableProfileCard, enableFollowup, and tierBadgeStyle preferences', () => {
+test('store validates and persists enableProfileCard, enableFollowup, enableVoiceOrb, and tierBadgeStyle preferences', () => {
   assert.equal(DEFAULT_SETTINGS.enableProfileCard, true);
   assert.equal(DEFAULT_SETTINGS.enableFollowup, true);
+  assert.equal(DEFAULT_SETTINGS.enableVoiceOrb, true);
   assert.equal(DEFAULT_SETTINGS.tierBadgeStyle, 'pearl');
 
   const sanitizedInvalid = sanitizeSettings(
-    { enableProfileCard: 'nope', enableFollowup: false, tierBadgeStyle: 'neon' },
+    { enableProfileCard: 'nope', enableFollowup: false, enableVoiceOrb: 'invalid', tierBadgeStyle: 'neon' },
     DEFAULT_SETTINGS,
   );
   assert.equal(sanitizedInvalid.enableProfileCard, true);
   assert.equal(sanitizedInvalid.enableFollowup, false);
+  assert.equal(sanitizedInvalid.enableVoiceOrb, true);
   assert.equal(sanitizedInvalid.tierBadgeStyle, 'pearl');
 
   const dir = mkdtempSync(join(tmpdir(), 'agy-cmp-prefs-'));
@@ -242,15 +244,18 @@ test('store validates and persists enableProfileCard, enableFollowup, and tierBa
     const updated = store.updateSettings({
       enableProfileCard: false,
       enableFollowup: true,
+      enableVoiceOrb: false,
       tierBadgeStyle: 'tinted',
     });
     assert.equal(updated.enableProfileCard, false);
     assert.equal(updated.enableFollowup, true);
+    assert.equal(updated.enableVoiceOrb, false);
     assert.equal(updated.tierBadgeStyle, 'tinted');
 
     const reloaded = createCompanionStore(dir);
     assert.equal(reloaded.getSettings().enableProfileCard, false);
     assert.equal(reloaded.getSettings().enableFollowup, true);
+    assert.equal(reloaded.getSettings().enableVoiceOrb, false);
     assert.equal(reloaded.getSettings().tierBadgeStyle, 'tinted');
   } finally {
     rmSync(dir, { recursive: true, force: true });

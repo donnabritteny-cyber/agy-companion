@@ -16,5 +16,14 @@
         "timeout": 18
       }
     ]
+  },
+  "agy-companion-turn-finished": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./scripts/on-stop.mjs",
+        "timeout": 3
+      }
+    ]
   }
 }

@@ -12,7 +12,7 @@
 
 ### 1. Sidebar Profile & Dual-Arc Quota / GCP Credit Card
 - Renders a compact `26px` avatar, display name, subscription tier pill (`Ultra / Pro / Plus / Team / Free / GCP`, switchable between **Pearl** and **Tinted** styles), email, and a `24px` split-zone dual-arc quota ring; hovering the upper or lower arc highlights **5h** or **Weekly** limits cleanly.
-- **Subscription Mode**: Zero `setInterval` polling — fetches once on mount, refreshes 1.2s after a turn finishes, and refreshes on hover only when cached data is stale (`>= 10s`).
+- **Subscription Mode**: Zero `setInterval` polling — fetches once on mount, auto-refreshes `1.2s` after an agent turn stops (via Antigravity's official `Stop` hook + live state observers, with one `3.5s` settle retry if server accounting lags), and refreshes on hover whenever cached data is `>= 2.5s` old.
 - **GCP Credit Mode**: Auto-detects `usesGcpTos` or accepts manual override; click the gear button in the hover popover to calibrate **Current Credit (Remaining / Total)** and **Total Credit (Remaining / Total)**. Deducts estimated USD spend strictly on-demand from local SQLite `conversations/*.db` token metadata with zero cloud dependencies (`gcloud` / BigQuery not required).
 - **Theme & Coexistence**: Light/Dark theme support, collapsed sidebar layout, host translation-patch skip attributes, and automatic yield when `agy-powertools` account switcher (`[data-agy-account-switcher]`) is active.
 
@@ -41,7 +41,7 @@
 
 ### 5. Native Settings → Appearance Panel
 - Injects a collapsible **Agy Companion** card at the bottom of Antigravity's native **Settings → Appearance** modal:
-  - **Independent Module Toggles**: Enable or disable **Profile & account card** and **Follow up** independently (run one or both; turning off the profile card restores the native Settings button immediately while keeping shared styles active for Follow up).
+  - **Independent Module Toggles**: Enable or disable **Profile & account card**, **Follow up**, and **Voice call orb** independently (voice orb turns Antigravity's voice call bar into a draggable, feather-light ink & Prussian blue 3D constellation orb with fluid multi-axis organic flow—floating gently when speaking and swirling cleanly with scattered fine outward-breathing spores while thinking, revealing controls on hover).
   - **Pro Badge Style Selector**: Switch live between **Pearl** (`pearl`) and **Tinted** (`tinted`) with inline swatches syncing across both the sidebar card and the account switcher.
   - Preferences persist via both `localStorage` and host `state.json`.
 
@@ -68,7 +68,7 @@ The showcase below illustrates **Agy Companion** running alongside **Agy Powerto
 ```text
 agy-companion/
 ├── plugin.json                    # Official Antigravity plugin manifest
-├── hooks.json                     # SessionStart & PreInvocation hooks
+├── hooks.json                     # SessionStart, PreInvocation, and Stop hook definitions
 ├── mcp_config.json                # agy-companion-memo MCP server config
 ├── package.json                   # Zero runtime deps, Node >= 22
 ├── rules/AGENTS.md                # Global memo routing rule
@@ -78,7 +78,7 @@ agy-companion/
 │   └── main.mjs                   # Daemon entry: CDP hot-reload & RPC router
 ├── src/
 │   ├── host/                      # Path resolution, store, pricing, SQLite reader, CDP bridge, keychain vault, accounts store, mac relaunch, MCP server
-│   └── renderer/                  # Scoped CSS, i18n (zh-CN/zh-TW/en/ja), profile & account switcher, follow-up workbench, bootstrap & Settings panel
+│   └── renderer/                  # Scoped CSS, i18n (zh-CN/zh-TW/en/ja), profile & account switcher, follow-up workbench, voice orb & Settings panel
 ├── scripts/                       # install.sh / install.ps1 / uninstall.sh / hooks & syntax check
 └── tests/                         # node:test suites & open-source hygiene checks
 ```

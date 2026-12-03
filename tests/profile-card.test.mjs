@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import test from 'node:test';
@@ -170,9 +170,9 @@ test('refreshQuota(true) schedules a trailing refresh inside the cooldown instea
   assert.equal(rpcCalls, 1);
   const activeTimers = scheduled.filter((t) => !t.cleared);
   assert.equal(activeTimers.length, 1);
-  assert.ok(activeTimers[0].delay >= 8000 && activeTimers[0].delay <= 8200);
+  assert.ok(activeTimers[0].delay >= 500 && activeTimers[0].delay <= 700);
 
-  nowMs = 110_100;
+  nowMs = 102_600;
   activeTimers[0].fn();
   await new Promise((r) => setImmediate(r));
   assert.equal(rpcCalls, 2);
@@ -1001,6 +1001,13 @@ test('sync and popovers automatically clean up orphaned duplicate DOM nodes from
   assert.equal(ctl.sync(), true);
   assert.equal(doc.querySelectorAll(`[data-testid="${card.CARD_TESTID}"]`).length, 1);
 
+  // External card removal must be recovered cleanly on next sync even when profile signature is unchanged.
+  doc.querySelector(`[data-testid="${card.CARD_TESTID}"]`).remove();
+  assert.equal(doc.querySelectorAll(`[data-testid="${card.CARD_TESTID}"]`).length, 0);
+  assert.equal(ctl.sync(), true);
+  assert.equal(doc.querySelectorAll(`[data-testid="${card.CARD_TESTID}"]`).length, 1);
+  assert.equal(doc.documentElement.getAttribute(card.CARD_ATTR), '1');
+
   // Opening popovers deduplicates any pre-existing orphaned popovers.
   const quotaEl = findFirst(parentBox, `[data-testid="${card.QUOTA_TESTID}"]`);
   quotaEl.dispatchEvent({ type: 'mouseenter', clientY: 688 });
@@ -1014,4 +1021,347 @@ test('sync and popovers automatically clean up orphaned duplicate DOM nodes from
   assert.equal(doc.querySelectorAll(`[data-testid="${card.CARD_TESTID}"]`).length, 0);
   assert.equal(doc.querySelectorAll(`[data-testid="${card.POPOVER_TESTID}"]`).length, 0);
   assert.equal(doc.querySelectorAll(`[data-testid="${card.ACCT_POPOVER_TESTID}"]`).length, 0);
+});
+
+test('onTurnFinished schedules a single trailing settle retry only when Subscription quota is still unchanged', async () => {
+  let nowMs = 200_000;
+  let nextTimerId = 1;
+  const scheduled = [];
+
+  class FakeDate extends Date {
+    constructor(...args) {
+      super(...(args.length ? args : [nowMs]));
+    }
+    static now() {
+      return nowMs;
+    }
+  }
+
+  const box = {
+    globalThis: {},
+    Date: FakeDate,
+    setTimeout(fn, delay) {
+      const entry = { id: nextTimerId++, fn, delay, cleared: false };
+      scheduled.push(entry);
+      return entry.id;
+    },
+    clearTimeout(id) {
+      const found = scheduled.find((t) => t.id === id);
+      if (found) found.cleared = true;
+    },
+  };
+  box.globalThis = box;
+  vm.runInNewContext(readFileSync(resolve(ROOT, 'src', 'renderer', 'i18n.js'), 'utf8'), box);
+  vm.runInNewContext(readFileSync(resolve(ROOT, 'src', 'renderer', 'profile-card.js'), 'utf8'), box);
+
+  const responses = [0.8, 0.8, 0.72, 0.65];
+  let idx = 0;
+  const fakeDoc = {
+    documentElement: { hasAttribute: () => false },
+    querySelector: () => null,
+    getElementById: () => null,
+  };
+  const fakeSvc = {
+    async retrieveUserQuotaSummary() {
+      const frac = responses[Math.min(idx++, responses.length - 1)];
+      return {
+        response: {
+          groups: [
+            {
+              displayName: 'Gemini',
+              buckets: [
+                { bucketId: 'gemini-5h', remainingFraction: frac },
+                { bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.9 },
+              ],
+            },
+          ],
+        },
+      };
+    },
+  };
+
+  const ctl = box.__agCompanionProfileCard.createProfileCardController({
+    doc: fakeDoc,
+    win: {},
+    isDestroyed: () => false,
+    getEnabled: () => true,
+    getStore: () => null,
+    getService: () => fakeSvc,
+    getCssText: () => '',
+    rpcCall: async () => null,
+    initialHostState: { settings: { quotaMode: 'subscription' } },
+  });
+
+  // Initial mount fetch establishes 0.8.
+  await ctl.refreshQuota(false);
+  assert.equal(ctl.getDebugState().quota.fiveHour.fraction, 0.8);
+
+  // Turn ends: 1200ms fetch still returns stale 0.8 -> schedules one 3500ms settle retry.
+  ctl.onTurnFinished();
+  const firstTimer = scheduled.find((t) => !t.cleared && t.delay === 1200);
+  assert.ok(firstTimer);
+  nowMs += 1200;
+  firstTimer.cleared = true;
+  firstTimer.fn();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(ctl.getDebugState().quota.fiveHour.fraction, 0.8);
+
+  const settleTimer = scheduled.find((t) => !t.cleared && t.delay === 3500);
+  assert.ok(settleTimer);
+  nowMs += 3500;
+  settleTimer.cleared = true;
+  settleTimer.fn();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(ctl.getDebugState().quota.fiveHour.fraction, 0.72);
+  assert.equal(scheduled.filter((t) => !t.cleared).length, 0);
+
+  // When first post-turn fetch already reflects changed quota (0.65), no settle retry is needed.
+  nowMs += 4000;
+  ctl.onTurnFinished();
+  const secondTurnTimer = scheduled.find((t) => !t.cleared && t.delay === 1200);
+  assert.ok(secondTurnTimer);
+  nowMs += 1200;
+  secondTurnTimer.cleared = true;
+  secondTurnTimer.fn();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(ctl.getDebugState().quota.fiveHour.fraction, 0.65);
+  assert.equal(scheduled.filter((t) => !t.cleared).length, 0);
+  ctl.destroy();
+});
+
+test('hovering dual-arc ring refreshes after 2.5s stale window and ignores out-of-order responses', async () => {
+  let nowMs = 500_000;
+  class FakeDate extends Date {
+    constructor(...args) {
+      super(...(args.length ? args : [nowMs]));
+    }
+    static now() {
+      return nowMs;
+    }
+  }
+
+  function makeEl(tagName) {
+    const attrs = new Map();
+    const listeners = new Map();
+    const el = {
+      tagName: tagName.toUpperCase(),
+      id: '',
+      className: '',
+      textContent: '',
+      hidden: false,
+      style: {},
+      children: [],
+      parentElement: null,
+      get isConnected() {
+        let cur = this;
+        while (cur.parentElement) cur = cur.parentElement;
+        return cur === doc.body || cur === doc.head || cur === doc.documentElement;
+      },
+      appendChild(child) {
+        child.parentElement = this;
+        this.children.push(child);
+        return child;
+      },
+      insertBefore(child, ref) {
+        child.parentElement = this;
+        const idx = ref ? this.children.indexOf(ref) : -1;
+        if (idx >= 0) this.children.splice(idx, 0, child);
+        else this.children.push(child);
+        return child;
+      },
+      remove() {
+        if (this.parentElement) {
+          this.parentElement.children = this.parentElement.children.filter((c) => c !== this);
+          this.parentElement = null;
+        }
+      },
+      setAttribute(k, v) {
+        attrs.set(k, String(v));
+      },
+      getAttribute(k) {
+        return attrs.has(k) ? attrs.get(k) : null;
+      },
+      hasAttribute(k) {
+        return attrs.has(k);
+      },
+      removeAttribute(k) {
+        attrs.delete(k);
+      },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      dispatchEvent(ev) {
+        for (const fn of listeners.get(ev.type) || []) fn(ev);
+      },
+      closest() {
+        return null;
+      },
+      getBoundingClientRect() {
+        return { left: 190, top: 680, right: 220, bottom: 710, width: 30, height: 30 };
+      },
+    };
+    return el;
+  }
+
+  function findFirst(root, pred) {
+    for (const c of root.children) {
+      if (pred(c)) return c;
+      const hit = findFirst(c, pred);
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  const box = {
+    globalThis: {},
+    Date: FakeDate,
+    setTimeout,
+    clearTimeout,
+  };
+  box.globalThis = box;
+  vm.runInNewContext(readFileSync(resolve(ROOT, 'src', 'renderer', 'i18n.js'), 'utf8'), box);
+  vm.runInNewContext(readFileSync(resolve(ROOT, 'src', 'renderer', 'profile-card.js'), 'utf8'), box);
+  const card = box.__agCompanionProfileCard;
+
+  const settingsBtn = makeEl('button');
+  settingsBtn.setAttribute('data-testid', 'settings-button');
+  const parentBox = makeEl('div');
+  parentBox.appendChild(settingsBtn);
+
+  const doc = {
+    documentElement: makeEl('html'),
+    head: makeEl('head'),
+    body: makeEl('body'),
+    createElement: (t) => makeEl(t),
+    createElementNS: (_ns, t) => makeEl(t),
+    getElementById: (id) => findFirst(doc.head, (n) => n.id === id) || findFirst(doc.body, (n) => n.id === id),
+    querySelector: (sel) => {
+      if (sel === '[data-testid="settings-button"]') return settingsBtn;
+      if (sel === `[data-testid="${card.CARD_TESTID}"]`) return findFirst(doc.body, (n) => n.getAttribute('data-testid') === card.CARD_TESTID);
+      if (sel === `[data-testid="${card.POPOVER_TESTID}"]`) return findFirst(doc.body, (n) => n.getAttribute('data-testid') === card.POPOVER_TESTID);
+      return null;
+    },
+    querySelectorAll: () => [],
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  doc.body.appendChild(parentBox);
+
+  const pendingResolvers = [];
+  let rpcCount = 0;
+  const fakeSvc = {
+    retrieveUserQuotaSummary() {
+      rpcCount++;
+      return new Promise((res) => pendingResolvers.push(res));
+    },
+  };
+
+  const ctl = card.createProfileCardController({
+    doc,
+    win: { innerWidth: 1280, innerHeight: 800 },
+    isDestroyed: () => false,
+    getEnabled: () => true,
+    getStore: () => ({ getState: () => ({ userStatus: { name: 'Alex', email: 'alex@studio.dev' } }) }),
+    getService: () => fakeSvc,
+    getCssText: () => '',
+    rpcCall: async () => null,
+    initialHostState: { settings: { mode: 'subscription', language: 'en' } },
+  });
+
+  // Initial sync starts request #1 (resolve with 0.90).
+  ctl.sync();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(rpcCount, 1);
+  pendingResolvers.shift()({
+    response: { groups: [{ displayName: 'Gemini', buckets: [{ bucketId: 'g-5h', remainingFraction: 0.9 }] }] },
+  });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(ctl.getDebugState().quota.fiveHour.fraction, 0.9);
+
+  const quotaEl = findFirst(parentBox, (n) => n.getAttribute('data-testid') === card.QUOTA_TESTID);
+  assert.ok(quotaEl);
+
+  // Hovering within < 2500ms does not trigger extra RPC.
+  nowMs += 1500;
+  quotaEl.dispatchEvent({ type: 'mouseenter', clientY: 684 });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(rpcCount, 1);
+  quotaEl.dispatchEvent({ type: 'mouseleave' });
+
+  // Hovering after >= 2500ms immediately triggers force refresh #2.
+  nowMs += 1100; // total 2600ms
+  quotaEl.dispatchEvent({ type: 'mouseenter', clientY: 684 });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(rpcCount, 2);
+  const slowResolver = pendingResolvers.shift();
+
+  // A newer request #3 fires later and resolves first with 0.60; stale slow #2 must NOT overwrite 0.60 with 0.85.
+  nowMs += 2600;
+  void ctl.refreshQuota(true);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(rpcCount, 3);
+  const fastResolver = pendingResolvers.shift();
+  fastResolver({
+    response: { groups: [{ displayName: 'Gemini', buckets: [{ bucketId: 'g-5h', remainingFraction: 0.6 }] }] },
+  });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(ctl.getDebugState().quota.fiveHour.fraction, 0.6);
+
+  slowResolver({
+    response: { groups: [{ displayName: 'Gemini', buckets: [{ bucketId: 'g-5h', remainingFraction: 0.85 }] }] },
+  });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(ctl.getDebugState().quota.fiveHour.fraction, 0.6);
+  ctl.destroy();
+});
+
+test('Stop hook writes turn-finished marker and bootstrap notifyTurnFinished fires even when document is hidden', async () => {
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { recordTurnFinished } = await import('../scripts/on-stop.mjs');
+
+  const dir = mkdtempSync(join(tmpdir(), 'ag-cmp-stop-'));
+  try {
+    const out = recordTurnFinished({ conversationId: 'conv-stop', terminationReason: 'NO_TOOL_CALL' }, dir, 123456789);
+    assert.deepEqual(out, {});
+    const marker = JSON.parse(readFileSync(join(dir, 'turn-finished.json'), 'utf8'));
+    assert.equal(marker.finishedAtMs, 123456789);
+    assert.equal(marker.conversationId, 'conv-stop');
+    assert.equal(marker.terminationReason, 'NO_TOOL_CALL');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  let turnFinishedCount = 0;
+  const bootBox = {
+    globalThis: {},
+    document: {
+      hidden: true,
+      documentElement: { setAttribute: () => {}, removeAttribute: () => {} },
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    },
+    setTimeout,
+    clearTimeout,
+    __agCompanionProfileCard: {
+      createProfileCardController: () => ({
+        sync: () => true,
+        refreshQuota: async () => null,
+        onTurnFinished: () => {
+          turnFinishedCount++;
+        },
+        openCalibration: () => {},
+        destroy: () => {},
+        getDebugState: () => ({}),
+      }),
+    },
+  };
+  bootBox.globalThis = bootBox;
+  vm.runInNewContext(readFileSync(resolve(ROOT, 'src', 'renderer', 'bootstrap.js'), 'utf8'), bootBox);
+  bootBox.__agCompanion.notifyTurnFinished({ conversationId: 'conv-stop' });
+  assert.equal(turnFinishedCount, 1);
+  bootBox.__agCompanion.dispose();
 });

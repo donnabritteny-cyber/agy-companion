@@ -7,9 +7,15 @@
   const bootCfg = G.__agCompanionBootConfig || {};
   const cardMod = G.__agCompanionProfileCard;
   const fuMod = G.__agCompanionFollowup;
+  const voiceMod = G.__agCompanionVoiceOrb;
   if (!cardMod) return;
 
   let destroyed = false;
+  const bootToken = (Number(G.__agCompanionBootSeq) || 0) + 1;
+  G.__agCompanionBootSeq = bootToken;
+  function isStopped() {
+    return destroyed || G.__agCompanionBootSeq !== bootToken;
+  }
   let rpcSeq = 0;
   const pendingRpc = new Map();
 
@@ -22,7 +28,7 @@
   };
 
   function rpcCall(method, params = {}) {
-    if (destroyed || typeof G.__agCompanionHost !== 'function') {
+    if (isStopped() || typeof G.__agCompanionHost !== 'function') {
       return Promise.resolve(null);
     }
     const timeoutMs = String(method || '').startsWith('accounts.') ? 15000 : 6000;
@@ -154,6 +160,7 @@
     return {
       enableProfileCard: resolveBool('enableProfileCard', true),
       enableFollowup: resolveBool('enableFollowup', true),
+      enableVoiceOrb: resolveBool('enableVoiceOrb', true),
       tierBadgeStyle: resolveStyle(),
     };
   }
@@ -243,6 +250,8 @@
     let profSwitchEl = null;
     let fuLblEl = null;
     let fuSwitchEl = null;
+    let voLblEl = null;
+    let voSwitchEl = null;
     let badgeRowEl = null;
     let badgeLblEl = null;
     let pearlBtnEl = null;
@@ -324,11 +333,15 @@
     function formatSummary(prefs, txt) {
       const cardOn = prefs.enableProfileCard !== false;
       const fuOn = prefs.enableFollowup !== false;
+      const voOn = prefs.enableVoiceOrb !== false;
+      const activeCount = (cardOn ? 1 : 0) + (fuOn ? 1 : 0) + (voOn ? 1 : 0);
       let base = '';
-      if (cardOn && fuOn) base = txt.settingsSummaryAll || '全部开启';
-      else if (cardOn) base = txt.settingsSummaryCardOnly || '仅账号卡片';
-      else if (fuOn) base = txt.settingsSummaryFollowupOnly || '仅跟进';
-      else base = txt.settingsSummaryOff || '已关闭';
+      if (activeCount === 3) base = txt.settingsSummaryAll || '全部开启';
+      else if (activeCount === 0) base = txt.settingsSummaryOff || '已关闭';
+      else if (cardOn && activeCount === 1) base = txt.settingsSummaryCardOnly || '仅账号卡片';
+      else if (fuOn && activeCount === 1) base = txt.settingsSummaryFollowupOnly || '仅跟进';
+      else if (voOn && activeCount === 1) base = txt.settingsRowVoiceOrb || '语音通话球体';
+      else base = `${activeCount}/3`;
       if (!cardOn) return base;
       const styleLabel =
         prefs.tierBadgeStyle === 'tinted' ? txt.settingsBadgeTinted || '描边' : txt.settingsBadgePearl || '珠光';
@@ -425,6 +438,7 @@
 
       const profRow = makeToggleRow('enableProfileCard', 'ag-cmp-toggle-profile-card');
       const fuRow = makeToggleRow('enableFollowup', 'ag-cmp-toggle-followup');
+      const voRow = makeToggleRow('enableVoiceOrb', 'ag-cmp-toggle-voice-orb');
 
       const bRow = targetDoc.createElement('div');
       bRow.className = 'ag-cmp-set-row';
@@ -468,6 +482,7 @@
 
       body.appendChild(profRow.row);
       body.appendChild(fuRow.row);
+      body.appendChild(voRow.row);
       body.appendChild(bRow);
 
       head.addEventListener('click', (ev) => {
@@ -489,6 +504,8 @@
       profSwitchEl = profRow.sw;
       fuLblEl = fuRow.lbl;
       fuSwitchEl = fuRow.sw;
+      voLblEl = voRow.lbl;
+      voSwitchEl = voRow.sw;
       badgeRowEl = bRow;
       badgeLblEl = bLbl;
       pearlBtnEl = pearl.btn;
@@ -504,6 +521,7 @@
       const txt = getLocaleText();
       const cardOn = prefs.enableProfileCard !== false;
       const fuOn = prefs.enableFollowup !== false;
+      const voOn = prefs.enableVoiceOrb !== false;
       const badgeStyle = prefs.tierBadgeStyle === 'tinted' ? 'tinted' : 'pearl';
 
       headBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
@@ -517,6 +535,12 @@
       fuLblEl.textContent = txt.settingsRowFollowup || '跟进功能';
       fuSwitchEl.setAttribute('aria-checked', fuOn ? 'true' : 'false');
       fuSwitchEl.setAttribute('aria-label', fuLblEl.textContent);
+
+      if (voLblEl && voSwitchEl) {
+        voLblEl.textContent = txt.settingsRowVoiceOrb || '语音通话球体';
+        voSwitchEl.setAttribute('aria-checked', voOn ? 'true' : 'false');
+        voSwitchEl.setAttribute('aria-label', voLblEl.textContent);
+      }
 
       badgeLblEl.textContent = txt.settingsRowBadgeStyle || 'Pro 标签样式';
       if (cardOn) badgeRowEl.removeAttribute('data-dimmed');
@@ -554,6 +578,8 @@
       profSwitchEl = null;
       fuLblEl = null;
       fuSwitchEl = null;
+      voLblEl = null;
+      voSwitchEl = null;
       badgeRowEl = null;
       badgeLblEl = null;
       pearlBtnEl = null;
@@ -573,7 +599,7 @@
   const controller = cardMod.createProfileCardController({
     doc,
     win: G,
-    isDestroyed: () => destroyed,
+    isDestroyed: isStopped,
     getEnabled: () => companionPrefs.enableProfileCard !== false,
     getStore: () => ensureHostRefs().store,
     getService: () => ensureHostRefs().svc,
@@ -588,7 +614,7 @@
     ? fuMod.createFollowupController({
         doc,
         win: G,
-        isDestroyed: () => destroyed,
+        isDestroyed: isStopped,
         getEnabled: () => companionPrefs.enableFollowup !== false,
         getStore: () => ensureHostRefs().store,
         getLang: () =>
@@ -599,13 +625,26 @@
       })
     : null;
 
+  const voiceOrbCtl = voiceMod?.createVoiceOrbController
+    ? voiceMod.createVoiceOrbController({
+        doc,
+        win: G,
+        isDestroyed: isStopped,
+        getEnabled: () => companionPrefs.enableVoiceOrb !== false,
+        getLang: () =>
+          G.__agCompanionI18n?.resolveLanguage?.(bootCfg.initialState?.settings?.language, doc, G) || 'zh-CN',
+        hasRunningTurn: () => runningIds.size > 0,
+      })
+    : null;
+
   let settingsPanelCtl = null;
 
   function updatePrefs(patch = {}) {
-    if (destroyed || !patch || typeof patch !== 'object') return companionPrefs;
+    if (isStopped() || !patch || typeof patch !== 'object') return companionPrefs;
     const next = { ...companionPrefs };
     if (typeof patch.enableProfileCard === 'boolean') next.enableProfileCard = patch.enableProfileCard;
     if (typeof patch.enableFollowup === 'boolean') next.enableFollowup = patch.enableFollowup;
+    if (typeof patch.enableVoiceOrb === 'boolean') next.enableVoiceOrb = patch.enableVoiceOrb;
     if (patch.tierBadgeStyle === 'pearl' || patch.tierBadgeStyle === 'tinted') {
       next.tierBadgeStyle = patch.tierBadgeStyle;
     }
@@ -615,12 +654,13 @@
     ensureSharedStyleElement();
     controller.sync();
     followupCtl?.sync?.();
+    voiceOrbCtl?.sync?.();
     settingsPanelCtl?.sync?.();
     void Promise.resolve(rpcCall('settings.update', { patch })).then((res) => {
-      if (destroyed || !res?.settings || typeof res.settings !== 'object') return;
+      if (isStopped() || !res?.settings || typeof res.settings !== 'object') return;
       const merged = { ...companionPrefs };
       let changed = false;
-      for (const k of ['enableProfileCard', 'enableFollowup']) {
+      for (const k of ['enableProfileCard', 'enableFollowup', 'enableVoiceOrb']) {
         if (typeof res.settings[k] === 'boolean' && res.settings[k] !== merged[k]) {
           merged[k] = res.settings[k];
           changed = true;
@@ -639,6 +679,7 @@
         applyRootBadgeAttr();
         controller.sync();
         followupCtl?.sync?.();
+        voiceOrbCtl?.sync?.();
         settingsPanelCtl?.sync?.();
       }
     });
@@ -651,7 +692,7 @@
     onUpdate: updatePrefs,
     getLang: () =>
       G.__agCompanionI18n?.resolveLanguage?.(bootCfg.initialState?.settings?.language, doc, G) || 'zh-CN',
-    isDestroyed: () => destroyed,
+    isDestroyed: isStopped,
     version: bootCfg.version || '0.1.0',
   });
 
@@ -665,9 +706,48 @@
     if (st === 1) {
       const reason = Number(sum.terminationReason ?? sum.executorMetadata?.terminationReason);
       if (TERMINAL_REASONS.has(reason)) return false;
-      return Boolean(sum.notFullyIdle || sum.hasRunningSubagents);
+      return Boolean(
+        sum.notFullyIdle ||
+          sum.hasRunningSubagents ||
+          (Array.isArray(sum.activeSubagents) && sum.activeSubagents.length > 0),
+      );
     }
-    return Boolean(sum.hasActivity || sum.hasRunningSubagents);
+    return Boolean(
+      sum.hasActivity ||
+        sum.hasRunningSubagents ||
+        (Array.isArray(sum.activeSubagents) && sum.activeSubagents.length > 0),
+    );
+  }
+
+  function isActiveAgentRunning(targetDoc) {
+    try {
+      if (!targetDoc) return null;
+      const sel = '[aria-label="Message input"],[data-agy-original-aria-label="Message input"]';
+      const inputs =
+        typeof targetDoc.querySelectorAll === 'function'
+          ? targetDoc.querySelectorAll(sel)
+          : targetDoc.querySelector?.(sel)
+            ? [targetDoc.querySelector(sel)]
+            : [];
+      for (let i = 0; i < inputs.length; i++) {
+        const el = inputs[i];
+        if (!el) continue;
+        let fk = '';
+        try {
+          fk = Object.keys(el).find((k) => k.startsWith('__reactFiber$')) || '';
+        } catch {}
+        for (let node = fk ? el[fk] : null; node; node = node.return) {
+          const st = node.memoizedProps?.value?.cascadeContext?.state?.agentStateProvider?.getState?.();
+          if (st && typeof st === 'object' && st.conversationId) {
+            return {
+              conversationId: String(st.conversationId),
+              running: isSummaryRunning(st),
+            };
+          }
+        }
+      }
+    } catch {}
+    return null;
   }
 
   function collectRunningIds(state) {
@@ -677,6 +757,10 @@
       for (const [cid, entry] of Object.entries(summaries)) {
         if (isSummaryRunning(entry)) ids.add(cid);
       }
+    }
+    const active = isActiveAgentRunning(doc);
+    if (active?.running && active.conversationId) {
+      ids.add(active.conversationId);
     }
     return ids;
   }
@@ -696,7 +780,11 @@
       sidebarResizeObs?.disconnect?.();
       observedSidebar = sidebar;
       sidebarResizeObs = new G.ResizeObserver(() => {
-        if (!destroyed) detectSidebarCollapsed();
+        if (isStopped()) {
+          if (!destroyed) dispose();
+          return;
+        }
+        detectSidebarCollapsed();
       });
       sidebarResizeObs.observe(sidebar);
     }
@@ -708,35 +796,65 @@
     }
   }
 
-  function handleStoreChange() {
-    if (destroyed) return;
+  function triggerTurnFinished(deferIfHidden) {
+    if (isStopped()) return;
+    if (deferIfHidden) {
+      pendingTurnRefresh = true;
+    } else {
+      pendingTurnRefresh = false;
+      controller.onTurnFinished();
+    }
+  }
+
+  function notifyTurnFinished(_payload = {}) {
+    if (isStopped()) return;
+    // Official Stop hook fires reliably when an agent execution loop ends, even while unfocused.
+    triggerTurnFinished(false);
+  }
+
+  function checkRunningTransition() {
+    if (isStopped()) return;
     const st = cachedStore?.getState?.();
     if (st) {
       const nextRunning = collectRunningIds(st);
       if (hasSeededRunning) {
-        let finished = false;
         for (const id of runningIds) {
           if (!nextRunning.has(id)) {
-            finished = true;
+            triggerTurnFinished(doc.hidden);
             break;
-          }
-        }
-        if (finished) {
-          if (doc.hidden) pendingTurnRefresh = true;
-          else {
-            pendingTurnRefresh = false;
-            controller.onTurnFinished();
           }
         }
       }
       runningIds = nextRunning;
       hasSeededRunning = true;
+      return;
     }
+    const active = isActiveAgentRunning(doc);
+    if (!active) return;
+    const nextRunning = active.running && active.conversationId ? new Set([active.conversationId]) : new Set();
+    if (hasSeededRunning) {
+      for (const id of runningIds) {
+        if (!nextRunning.has(id)) {
+          triggerTurnFinished(doc.hidden);
+          break;
+        }
+      }
+    }
+    runningIds = nextRunning;
+    hasSeededRunning = true;
+  }
+
+  function handleStoreChange() {
+    if (isStopped()) {
+      if (!destroyed) dispose();
+      return;
+    }
+    checkRunningTransition();
     scheduleSync();
   }
 
   function attachStoreListener() {
-    if (storeUnsub || destroyed) return;
+    if (storeUnsub || isStopped()) return;
     const { store } = ensureHostRefs();
     if (store && typeof store.subscribe === 'function') {
       storeUnsub = store.subscribe(handleStoreChange);
@@ -752,52 +870,107 @@
 
   let syncTimer = 0;
   function scheduleSync() {
-    if (destroyed || syncTimer) return;
+    if (isStopped() || syncTimer) return;
     syncTimer = setTimeout(() => {
       syncTimer = 0;
-      if (destroyed) return;
+      if (isStopped()) {
+        if (!destroyed) dispose();
+        return;
+      }
       attachStoreListener();
+      checkRunningTransition();
       detectSidebarCollapsed();
       applyRootBadgeAttr();
       ensureSharedStyleElement();
       controller.sync();
       followupCtl?.sync?.();
+      voiceOrbCtl?.sync?.();
       settingsPanelCtl?.sync?.();
     }, 64);
   }
 
   const SELF_IGNORE_SELECTOR =
-    '.ag-cmp-profile-card, .ag-cmp-popover, .ag-cmp-acct-pop, .ag-cmp-nav-item, .ag-cmp-page, .ag-cmp-fu-root, .ag-cmp-fu-toast, .ag-cmp-fu-turn-btn, .ag-cmp-set-sec';
+    '.ag-cmp-profile-card, .ag-cmp-popover, .ag-cmp-acct-pop, .ag-cmp-nav-item, .ag-cmp-page, .ag-cmp-fu-root, .ag-cmp-fu-toast, .ag-cmp-fu-turn-btn, .ag-cmp-set-sec, .ag-cmp-voice-root, .ag-cmp-voice-pill, .ag-cmp-voice-orb-btn';
+
+  function mutationAffectsVoiceOrb(m) {
+    if (!voiceOrbCtl || companionPrefs.enableVoiceOrb === false) return false;
+    if (voiceOrbCtl.isCallActive?.()) {
+      if (m.type === 'childList') {
+        for (let i = 0; i < (m.addedNodes?.length || 0); i++) {
+          const n = m.addedNodes[i];
+          if (n?.nodeType === 1 && !n.closest?.(SELF_IGNORE_SELECTOR)) return true;
+        }
+        for (let i = 0; i < (m.removedNodes?.length || 0); i++) {
+          if (m.removedNodes[i]?.nodeType === 1) return true;
+        }
+      } else if (m.type === 'attributes') {
+        if (m.target?.nodeType === 1 && !m.target.closest?.(SELF_IGNORE_SELECTOR)) return true;
+      }
+      return false;
+    }
+    if (m.type === 'childList') {
+      for (let i = 0; i < (m.addedNodes?.length || 0); i++) {
+        const n = m.addedNodes[i];
+        if (!n || n.nodeType !== 1 || n.closest?.(SELF_IGNORE_SELECTOR)) continue;
+        if (
+          n.tagName === 'BUTTON' ||
+          n.getAttribute?.('role') === 'button' ||
+          n.querySelector?.('button, [role="button"]')
+        ) {
+          return true;
+        }
+      }
+    } else if (m.type === 'attributes' && m.attributeName === 'hidden') {
+      const n = m.target;
+      if (
+        n?.nodeType === 1 &&
+        !n.closest?.(SELF_IGNORE_SELECTOR) &&
+        (n.tagName === 'BUTTON' || n.querySelector?.('button, [role="button"]'))
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   const mutObserver =
     typeof G.MutationObserver === 'function'
       ? new G.MutationObserver((mutations) => {
-          if (destroyed) return;
+          if (isStopped()) {
+            if (!destroyed) dispose();
+            return;
+          }
+          let touchVoiceSync = false;
+          let touchGeneral = false;
           for (const m of mutations) {
             if (m.type === 'attributes' && m.target === doc.documentElement) {
               if (m.attributeName === 'data-agy-account-switcher') {
-                scheduleSync();
-                return;
+                touchGeneral = true;
               }
               continue;
             }
             const t = m.target;
             if (t?.closest?.(SELF_IGNORE_SELECTOR)) continue;
-            scheduleSync();
-            return;
+            touchGeneral = true;
+            if (!touchVoiceSync && mutationAffectsVoiceOrb(m)) {
+              touchVoiceSync = true;
+            }
           }
+          if (touchVoiceSync) {
+            try {
+              voiceOrbCtl?.sync?.();
+            } catch {}
+          }
+          if (touchGeneral) scheduleSync();
         })
       : null;
 
-  mutObserver?.observe(doc.documentElement, {
-    childList: true,
-    subtree: true,
-    attributes: true,
-    attributeFilter: ['data-agy-account-switcher', 'data-testid'],
-  });
-
   const onVisibility = () => {
-    if (destroyed || doc.hidden) return;
+    if (isStopped()) {
+      if (!destroyed) dispose();
+      return;
+    }
+    if (doc.hidden) return;
     if (pendingTurnRefresh) {
       pendingTurnRefresh = false;
       controller.onTurnFinished();
@@ -806,21 +979,18 @@
   };
 
   const onResize = () => {
-    if (!destroyed) detectSidebarCollapsed();
+    if (isStopped()) {
+      if (!destroyed) dispose();
+      return;
+    }
+    detectSidebarCollapsed();
+    voiceOrbCtl?.sync?.();
   };
-
-  doc.addEventListener('visibilitychange', onVisibility);
-  G.addEventListener?.('resize', onResize);
-
-  attachStoreListener();
-  detectSidebarCollapsed();
-  controller.sync();
-  followupCtl?.sync?.();
-  settingsPanelCtl?.sync?.();
 
   function dispose() {
     if (destroyed) return;
     destroyed = true;
+    const isCurrentOwner = G.__agCompanionBootSeq === bootToken;
     clearTimeout(syncTimer);
     syncTimer = 0;
     try {
@@ -844,23 +1014,28 @@
       p.resolve(null);
     }
     pendingRpc.clear();
-    try {
-      settingsPanelCtl?.destroy?.();
-    } catch {}
-    try {
-      followupCtl?.destroy?.();
-    } catch {}
-    try {
-      controller.destroy();
-    } catch {}
-    try {
-      doc.documentElement?.removeAttribute?.(BADGE_ATTR);
-    } catch {}
-    try {
-      doc.getElementById?.(STYLE_ID)?.remove?.();
-    } catch {}
-    if (G.__agCompanion?.hash === bootCfg.hash) {
-      delete G.__agCompanion;
+    if (isCurrentOwner) {
+      try {
+        settingsPanelCtl?.destroy?.();
+      } catch {}
+      try {
+        followupCtl?.destroy?.();
+      } catch {}
+      try {
+        voiceOrbCtl?.destroy?.();
+      } catch {}
+      try {
+        controller.destroy();
+      } catch {}
+      try {
+        doc.documentElement?.removeAttribute?.(BADGE_ATTR);
+      } catch {}
+      try {
+        doc.getElementById?.(STYLE_ID)?.remove?.();
+      } catch {}
+      if (G.__agCompanion?.dispose === dispose) {
+        delete G.__agCompanion;
+      }
     }
   }
 
@@ -869,10 +1044,12 @@
     hash: String(bootCfg.hash || ''),
     dispose,
     sync: () => {
+      if (isStopped()) return;
       applyRootBadgeAttr();
       ensureSharedStyleElement();
       controller.sync();
       followupCtl?.sync?.();
+      voiceOrbCtl?.sync?.();
       settingsPanelCtl?.sync?.();
     },
     getPrefs: () => ({ ...companionPrefs }),
@@ -882,11 +1059,14 @@
     openAccounts: () => controller.openAccountSwitcher?.(),
     openFollowups: () => followupCtl?.openPage?.(),
     applyFollowups: (next) => followupCtl?.applyFollowups?.(next),
+    notifyTurnFinished: (payload) => notifyTurnFinished(payload),
+    previewVoiceOrb: (mode) => voiceOrbCtl?.setPreviewMode?.(mode),
     followups: () => followupCtl?.getDebugState?.() || null,
     getDebugState: () => ({
       prefs: { ...companionPrefs },
       profile: controller.getDebugState(),
       followups: followupCtl?.getDebugState?.() || null,
+      voiceOrb: voiceOrbCtl?.getDebugState?.() || null,
     }),
     _testHelpers: {
       isSummaryRunning,
@@ -894,4 +1074,26 @@
       findAppearancePanel,
     },
   };
+
+  try {
+    mutObserver?.observe(doc.documentElement, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-agy-account-switcher', 'data-testid', 'hidden'],
+    });
+    doc.addEventListener('visibilitychange', onVisibility);
+    G.addEventListener?.('resize', onResize);
+    attachStoreListener();
+    detectSidebarCollapsed();
+    controller.sync();
+    followupCtl?.sync?.();
+    voiceOrbCtl?.sync?.();
+    settingsPanelCtl?.sync?.();
+  } catch (err) {
+    try {
+      dispose();
+    } catch {}
+    throw err;
+  }
 })(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this);

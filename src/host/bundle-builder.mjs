@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const RENDERER_MODULES = ['i18n.js', 'profile-card.js', 'followup-widget.js', 'bootstrap.js'];
+const RENDERER_MODULES = ['i18n.js', 'profile-card.js', 'followup-widget.js', 'voice-orb.js', 'bootstrap.js'];
 
 /**
  * Compile renderer assets into a single idempotent IIFE guarded by origin + top-window checks.

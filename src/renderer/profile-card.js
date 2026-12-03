@@ -21,8 +21,8 @@
   const BOT_ARC_LEN = 27.62;
   const TURN_REFRESH_DELAY_MS = 1200;
   const TURN_SETTLE_DELAY_MS = 3500;
-  const FORCE_MIN_GAP_MS = 10000;
-  const HOVER_STALE_MS = 10000;
+  const FORCE_MIN_GAP_MS = 2500;
+  const HOVER_STALE_MS = 2500;
   const POPOVER_LEAVE_DELAY_MS = 260;
 
   const NO_TR_ATTRS = [
@@ -264,6 +264,8 @@
   function findHostHook(doc, matcher) {
     if (!doc || typeof doc.querySelector !== 'function') return null;
     const candidates = [
+      doc.querySelector('[aria-label="Message input"],[data-agy-original-aria-label="Message input"]'),
+      doc.querySelector('a[href="/customizations"]'),
       doc.querySelector(SETTINGS_BTN_SEL),
       doc.querySelector('[data-testid="new-conversation-button"]'),
       doc.querySelector('[data-testid="conversation-view"]'),
@@ -582,6 +584,7 @@
     let hideFadeTimer = 0;
     let inFlightPromise = null;
     let hostSyncPromise = null;
+    let quotaReqSeq = 0;
     let lastForceAtMs = 0;
     let lastAccountKeySynced = '';
     let draftForm = null;
@@ -2040,7 +2043,11 @@
       setAttrIfChanged(pop, 'data-open', '1');
       setAttrIfChanged(cardEl, 'data-menu-open', '1');
       void loadAccountsList();
-      if (activeMode() === 'subscription' && quotaState.fetchedAtMs === 0 && !quotaState.loading) {
+      if (
+        activeMode() === 'subscription' &&
+        !quotaState.loading &&
+        (quotaState.fetchedAtMs === 0 || Date.now() - quotaState.fetchedAtMs >= HOVER_STALE_MS)
+      ) {
         void refreshQuota(true);
       }
     }
@@ -2142,11 +2149,12 @@
       }
 
       if (isForce) clearDeferredForceTimer();
+      const seq = ++quotaReqSeq;
       quotaState.loading = true;
       const req = Promise.resolve()
         .then(() => svc.retrieveUserQuotaSummary(isForce ? { forceRefresh: true } : {}))
         .then((reply) => {
-          if (isDestroyed()) return null;
+          if (isDestroyed() || seq !== quotaReqSeq) return null;
           const parsed = extractGeminiQuota(reply);
           const allGroups = extractAllQuotaGroups(reply);
           if (allGroups.length > 0) lastQuotaGroups = allGroups;
@@ -2173,6 +2181,7 @@
           return quotaState;
         })
         .catch(() => {
+          if (seq !== quotaReqSeq) return null;
           quotaState.loading = false;
           quotaState.error = true;
           if (popoverOpen && !calibrationOpen) {
@@ -2188,32 +2197,33 @@
       return req;
     }
 
-    function gcpSnapSig() {
-      const s = hostState.gcpSnapshot;
-      return s ? `${s.remainingCurrent}:${s.remainingTotal}` : '';
+    function quotaSnapSig(mode = activeMode()) {
+      if (mode === 'gcp') {
+        const s = hostState.gcpSnapshot;
+        return s ? `${s.currentRemainingUsd}:${s.totalRemainingUsd}:${s.requestCount ?? 0}` : '';
+      }
+      return `${quotaState.fiveHour?.fraction ?? ''}:${quotaState.weekly?.fraction ?? ''}:${quotaState.fiveHour?.resetTimeMs ?? ''}:${quotaState.weekly?.resetTimeMs ?? ''}`;
     }
 
     function onTurnFinished() {
       if (isDestroyed() || !getEnabled() || hasHostConflict(doc)) return;
       clearTurnTimer();
-      const prevSnap = gcpSnapSig();
+      const prevSig = quotaSnapSig(activeMode());
       turnRefreshTimer = setTimeout(() => {
         turnRefreshTimer = 0;
         if (isDestroyed() || !getEnabled() || hasHostConflict(doc)) return;
         const p = refreshQuota(true);
-        if (activeMode() === 'gcp') {
-          void Promise.resolve(p).then(() => {
-            if (isDestroyed() || !getEnabled() || hasHostConflict(doc)) return;
-            if (gcpSnapSig() === prevSnap && !turnSettleTimer) {
-              turnSettleTimer = setTimeout(() => {
-                turnSettleTimer = 0;
-                if (!isDestroyed() && getEnabled() && !hasHostConflict(doc) && activeMode() === 'gcp') {
-                  void refreshQuota(true);
-                }
-              }, TURN_SETTLE_DELAY_MS);
-            }
-          });
-        }
+        void Promise.resolve(p).then(() => {
+          if (isDestroyed() || !getEnabled() || hasHostConflict(doc)) return;
+          if (quotaSnapSig(activeMode()) === prevSig && !turnSettleTimer) {
+            turnSettleTimer = setTimeout(() => {
+              turnSettleTimer = 0;
+              if (!isDestroyed() && getEnabled() && !hasHostConflict(doc)) {
+                void refreshQuota(true);
+              }
+            }, TURN_SETTLE_DELAY_MS);
+          }
+        });
       }, TURN_REFRESH_DELAY_MS);
     }
 
@@ -2424,6 +2434,13 @@
       const badgeFamily = profile.tier.label ? profile.tier.family : mode === 'gcp' ? 'gcp' : 'none';
       const settingsLabel = getText().settings || 'Settings';
 
+      const isMountedInPlace = Boolean(
+        cardEl &&
+          cardEl.isConnected &&
+          cardEl.parentElement === parent &&
+          cardEl.nextElementSibling === settingsBtn,
+      );
+
       const sig = [
         profile.name,
         profile.email,
@@ -2433,11 +2450,14 @@
         badgeFamily,
         mode,
         settingsLabel,
-        cardEl?.isConnected ? '1' : '0',
-        cardEl?.parentElement === parent && cardEl?.nextElementSibling === settingsBtn ? '1' : '0',
       ].join('\x1f');
 
-      if (sig === lastSig && doc.getElementById?.(STYLE_ID) && doc.documentElement?.getAttribute?.(CARD_ATTR) === '1') {
+      if (
+        isMountedInPlace &&
+        sig === lastSig &&
+        doc.getElementById?.(STYLE_ID) &&
+        doc.documentElement?.getAttribute?.(CARD_ATTR) === '1'
+      ) {
         cleanupStaleNodes(`[data-testid="${CARD_TESTID}"]`, cardEl);
         if (mode === 'subscription' && quotaState.fetchedAtMs === 0 && !quotaState.loading) {
           void refreshQuota(false);

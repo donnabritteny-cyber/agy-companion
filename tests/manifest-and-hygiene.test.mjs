@@ -58,9 +58,13 @@ test('plugin.json and sidecar.json conform strictly to Antigravity schema', () =
     'agy-companion-memo-router': {
       PreInvocation: [{ type: 'command', command: 'node ./scripts/memo-pre-invocation.mjs', timeout: 18 }],
     },
+    'agy-companion-turn-finished': {
+      Stop: [{ type: 'command', command: 'node ./scripts/on-stop.mjs', timeout: 3 }],
+    },
   });
   assert.ok(existsSync(join(ROOT, 'scripts', 'session-start.mjs')));
   assert.ok(existsSync(join(ROOT, 'scripts', 'memo-pre-invocation.mjs')));
+  assert.ok(existsSync(join(ROOT, 'scripts', 'on-stop.mjs')));
 });
 
 test('open-source hygiene: no personal paths, personal emails, or legacy obsidian-prism tokens leaked', () => {

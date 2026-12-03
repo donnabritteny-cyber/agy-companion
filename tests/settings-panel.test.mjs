@@ -309,6 +309,7 @@ test('Appearance settings card independently toggles Follow-up & Profile Card an
           language: 'zh-CN',
           enableProfileCard: true,
           enableFollowup: true,
+          enableVoiceOrb: true,
           tierBadgeStyle: 'pearl',
         },
         followups: { collapsed: false, showCompleted: false, items: [] },
@@ -331,6 +332,7 @@ test('Appearance settings card independently toggles Follow-up & Profile Card an
   vm.runInNewContext(readFileSync(resolve(ROOT, 'src', 'renderer', 'i18n.js'), 'utf8'), box);
   vm.runInNewContext(readFileSync(resolve(ROOT, 'src', 'renderer', 'profile-card.js'), 'utf8'), box);
   vm.runInNewContext(readFileSync(resolve(ROOT, 'src', 'renderer', 'followup-widget.js'), 'utf8'), box);
+  vm.runInNewContext(readFileSync(resolve(ROOT, 'src', 'renderer', 'voice-orb.js'), 'utf8'), box);
   vm.runInNewContext(readFileSync(resolve(ROOT, 'src', 'renderer', 'bootstrap.js'), 'utf8'), box);
 
   // 1. Initial boot mounts Settings card inside Appearance modal, Profile Card, and Follow-up UI.
@@ -389,9 +391,132 @@ test('Appearance settings card independently toggles Follow-up & Profile Card an
   assert.ok(doc.getElementById('ag-cmp-profile-card-css'));
   assert.equal(doc.querySelector('[data-setting="tierBadgeStyle"]').getAttribute('data-dimmed'), '1');
 
+  // 4b. Toggle Voice Call Orb independently.
+  const voiceToggle = doc.querySelector('[data-testid="ag-cmp-toggle-voice-orb"]');
+  assert.ok(voiceToggle);
+  assert.equal(voiceToggle.getAttribute('aria-checked'), 'true');
+  voiceToggle.click();
+  assert.equal(voiceToggle.getAttribute('aria-checked'), 'false');
+  assert.equal(box.__agCompanion.getPrefs().enableVoiceOrb, false);
+  voiceToggle.click();
+  assert.equal(voiceToggle.getAttribute('aria-checked'), 'true');
+  assert.equal(box.__agCompanion.getPrefs().enableVoiceOrb, true);
+
   // 5. Dispose cleans up Appearance section, styles, and badge attribute cleanly.
   box.__agCompanion.dispose();
   assert.equal(doc.querySelectorAll('#ag-cmp-settings-sec').length, 0);
   assert.equal(doc.getElementById('ag-cmp-profile-card-css'), null);
   assert.equal(doc.documentElement.hasAttribute('data-ag-cmp-badge-style'), false);
+});
+
+test('hot-reload deduplicates stale Follow-up nodes, neuters superseded instances via bootSeq, and keeps Profile Card mounted', async () => {
+  const { doc, makeEl, fakeLocalStorage } = createMockEnv();
+
+  const sidebar = makeEl('aside');
+  const navItems = makeEl('div');
+  navItems.setAttribute('data-testid', 'sidebar-navigation-items');
+  const custLink = makeEl('a');
+  custLink.setAttribute('href', '/customizations');
+  const staleNav = makeEl('button');
+  staleNav.setAttribute('data-testid', 'ag-cmp-followup-nav');
+  navItems.appendChild(staleNav);
+  navItems.appendChild(custLink);
+
+  const staleWidget = makeEl('section');
+  staleWidget.setAttribute('data-testid', 'ag-cmp-followup-widget');
+
+  const footerBox = makeEl('div');
+  const settingsBtn = makeEl('button');
+  settingsBtn.setAttribute('data-testid', 'settings-button');
+  footerBox.appendChild(settingsBtn);
+
+  sidebar.appendChild(navItems);
+  sidebar.appendChild(staleWidget);
+  sidebar.appendChild(footerBox);
+  doc.body.appendChild(sidebar);
+
+  const fakeStore = {
+    getState: () => ({
+      userStatus: { name: 'Tester', email: 'tester@example.com', userTier: { id: 'g1-pro', name: 'Google AI Pro' } },
+      trajectorySummaries: { summaries: {} },
+    }),
+    subscribe: () => () => {},
+  };
+  settingsBtn['__reactFiber$test'] = {
+    memoizedProps: { store: fakeStore },
+    dependencies: null,
+    return: null,
+  };
+
+  const observers = [];
+  class MockMutationObserver {
+    constructor(cb) {
+      this.cb = cb;
+      this.active = false;
+      observers.push(this);
+    }
+    observe() {
+      this.active = true;
+    }
+    disconnect() {
+      this.active = false;
+    }
+  }
+
+  const box = {
+    globalThis: {},
+    document: doc,
+    localStorage: fakeLocalStorage,
+    MutationObserver: MockMutationObserver,
+    setTimeout,
+    clearTimeout,
+    location: { pathname: '/' },
+    __agCompanionBootConfig: {
+      version: '0.1.0',
+      hash: 'test-reload-1',
+      cssText: '/* mock-css */',
+      initialState: {
+        settings: {
+          language: 'zh-CN',
+          enableProfileCard: true,
+          enableFollowup: true,
+          enableVoiceOrb: true,
+          tierBadgeStyle: 'pearl',
+        },
+        followups: { collapsed: false, showCompleted: false, items: [] },
+      },
+    },
+    __agCompanionHost() {},
+  };
+  box.globalThis = box;
+
+  vm.runInNewContext(readFileSync(resolve(ROOT, 'src', 'renderer', 'i18n.js'), 'utf8'), box);
+  vm.runInNewContext(readFileSync(resolve(ROOT, 'src', 'renderer', 'profile-card.js'), 'utf8'), box);
+  vm.runInNewContext(readFileSync(resolve(ROOT, 'src', 'renderer', 'followup-widget.js'), 'utf8'), box);
+  vm.runInNewContext(readFileSync(resolve(ROOT, 'src', 'renderer', 'voice-orb.js'), 'utf8'), box);
+  const bootstrapSrc = readFileSync(resolve(ROOT, 'src', 'renderer', 'bootstrap.js'), 'utf8');
+
+  // First boot followed by second boot WITHOUT calling dispose() (simulates missed dispose / crashed intermediate boot).
+  vm.runInNewContext(bootstrapSrc, box);
+  box.__agCompanionBootConfig = {
+    ...box.__agCompanionBootConfig,
+    hash: 'test-reload-2',
+  };
+  vm.runInNewContext(bootstrapSrc, box);
+
+  assert.equal(observers.length, 2);
+  // Triggering superseded observer must make it self-disconnect without breaking the active instance.
+  observers[0].cb([{ type: 'childList', target: sidebar }]);
+  await new Promise((r) => setTimeout(r, 90));
+
+  assert.equal(observers.filter((o) => o.active).length, 1);
+  assert.equal(observers[0].active, false);
+  assert.equal(observers[1].active, true);
+  assert.equal(doc.querySelectorAll('[data-testid="ag-cmp-followup-nav"]').length, 1);
+  assert.equal(doc.querySelectorAll('[data-testid="ag-cmp-followup-widget"]').length, 1);
+  assert.equal(doc.querySelectorAll('[data-testid="ag-cmp-sidebar-profile-card"]').length, 1);
+  assert.equal(doc.documentElement.getAttribute('data-ag-cmp-profile-card'), '1');
+
+  box.__agCompanion.dispose();
+  assert.equal(observers.filter((o) => o.active).length, 0);
 });

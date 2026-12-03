@@ -15,6 +15,7 @@ export const DEFAULT_SETTINGS = {
   showSidebarWidget: true,
   enableProfileCard: true,
   enableFollowup: true,
+  enableVoiceOrb: true,
   tierBadgeStyle: 'pearl', // 'pearl' | 'tinted'
 };
 
@@ -51,6 +52,7 @@ export function sanitizeSettings(raw, base = DEFAULT_SETTINGS) {
   if (typeof raw.showSidebarWidget === 'boolean') next.showSidebarWidget = raw.showSidebarWidget;
   if (typeof raw.enableProfileCard === 'boolean') next.enableProfileCard = raw.enableProfileCard;
   if (typeof raw.enableFollowup === 'boolean') next.enableFollowup = raw.enableFollowup;
+  if (typeof raw.enableVoiceOrb === 'boolean') next.enableVoiceOrb = raw.enableVoiceOrb;
   if (typeof raw.tierBadgeStyle === 'string' && ALLOWED_BADGE_STYLES.has(raw.tierBadgeStyle)) {
     next.tierBadgeStyle = raw.tierBadgeStyle;
   }
