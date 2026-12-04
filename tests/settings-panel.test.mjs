@@ -333,6 +333,8 @@ test('Appearance settings card independently toggles Follow-up & Profile Card an
   vm.runInNewContext(readFileSync(resolve(ROOT, 'src', 'renderer', 'profile-card.js'), 'utf8'), box);
   vm.runInNewContext(readFileSync(resolve(ROOT, 'src', 'renderer', 'followup-widget.js'), 'utf8'), box);
   vm.runInNewContext(readFileSync(resolve(ROOT, 'src', 'renderer', 'voice-orb.js'), 'utf8'), box);
+  vm.runInNewContext(readFileSync(resolve(ROOT, 'src', 'renderer', 'pill-composer.js'), 'utf8'), box);
+  vm.runInNewContext(readFileSync(resolve(ROOT, 'src', 'renderer', 'user-bubble.js'), 'utf8'), box);
   vm.runInNewContext(readFileSync(resolve(ROOT, 'src', 'renderer', 'bootstrap.js'), 'utf8'), box);
 
   // 1. Initial boot mounts Settings card inside Appearance modal, Profile Card, and Follow-up UI.
@@ -391,22 +393,138 @@ test('Appearance settings card independently toggles Follow-up & Profile Card an
   assert.ok(doc.getElementById('ag-cmp-profile-card-css'));
   assert.equal(doc.querySelector('[data-setting="tierBadgeStyle"]').getAttribute('data-dimmed'), '1');
 
-  // 4b. Toggle Voice Call Orb independently.
+  // 4b. Toggle Voice Call Orb independently & switch Voice Visual Mode between Orb and Ambient glow.
   const voiceToggle = doc.querySelector('[data-testid="ag-cmp-toggle-voice-orb"]');
-  assert.ok(voiceToggle);
+  const voiceOrbBtn = doc.querySelector('[data-testid="ag-cmp-voice-mode-orb"]');
+  const voiceAmbBtn = doc.querySelector('[data-testid="ag-cmp-voice-mode-ambient"]');
+  assert.ok(voiceToggle && voiceOrbBtn && voiceAmbBtn);
   assert.equal(voiceToggle.getAttribute('aria-checked'), 'true');
+  assert.equal(voiceOrbBtn.getAttribute('data-active'), '1');
+  assert.equal(voiceAmbBtn.getAttribute('data-active'), '0');
+
+  voiceAmbBtn.click();
+  assert.equal(voiceAmbBtn.getAttribute('data-active'), '1');
+  assert.equal(voiceOrbBtn.getAttribute('data-active'), '0');
+  assert.equal(box.__agCompanion.getPrefs().voiceVisualMode, 'ambient');
+  assert.equal(JSON.parse(storageMap.get('ag-cmp:ui-prefs:v1')).voiceVisualMode, 'ambient');
+  await new Promise((r) => setImmediate(r));
+  assert.equal(
+    rpcCalls.some((c) => c.method === 'settings.update' && c.params?.patch?.voiceVisualMode === 'ambient'),
+    true,
+  );
+
   voiceToggle.click();
   assert.equal(voiceToggle.getAttribute('aria-checked'), 'false');
   assert.equal(box.__agCompanion.getPrefs().enableVoiceOrb, false);
+  assert.equal(doc.querySelector('[data-setting="voiceVisualMode"]').getAttribute('data-dimmed'), '1');
   voiceToggle.click();
   assert.equal(voiceToggle.getAttribute('aria-checked'), 'true');
   assert.equal(box.__agCompanion.getPrefs().enableVoiceOrb, true);
+  assert.equal(doc.querySelector('[data-setting="voiceVisualMode"]').hasAttribute('data-dimmed'), false);
 
-  // 5. Dispose cleans up Appearance section, styles, and badge attribute cleanly.
+  // 4c. Toggle Minimal Pill Composer independently.
+  const pillToggle = doc.querySelector('[data-testid="ag-cmp-toggle-pill-composer"]');
+  assert.ok(pillToggle);
+  assert.equal(pillToggle.getAttribute('aria-checked'), 'false');
+  assert.equal(doc.documentElement.hasAttribute('data-ag-cmp-pill-composer'), false);
+  pillToggle.click();
+  assert.equal(pillToggle.getAttribute('aria-checked'), 'true');
+  assert.equal(box.__agCompanion.getPrefs().enablePillComposer, true);
+  assert.equal(doc.documentElement.getAttribute('data-ag-cmp-pill-composer'), '1');
+  assert.equal(JSON.parse(storageMap.get('ag-cmp:ui-prefs:v1')).enablePillComposer, true);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(
+    rpcCalls.some((c) => c.method === 'settings.update' && c.params?.patch?.enablePillComposer === true),
+    true,
+  );
+
+  // 4d. Toggle Dual-Theme User Bubble Tint & verify independent Light / Dark controls, live preview, and cleanup.
+  const bubbleToggle = doc.querySelector('[data-testid="ag-cmp-toggle-user-bubble"]');
+  const bubblePanel = doc.querySelector('[data-testid="ag-cmp-user-bubble-panel"]');
+  assert.ok(bubbleToggle && bubblePanel);
+  assert.equal(bubbleToggle.getAttribute('aria-checked'), 'false');
+  assert.equal(bubblePanel.hidden, true);
+  assert.equal(doc.documentElement.hasAttribute('data-ag-cmp-user-bubble'), false);
+
+  bubbleToggle.click();
+  assert.equal(bubbleToggle.getAttribute('aria-checked'), 'true');
+  assert.equal(bubblePanel.hidden, false);
+  assert.equal(doc.documentElement.getAttribute('data-ag-cmp-user-bubble'), '1');
+
+  const tabLight = doc.querySelector('[data-testid="ag-cmp-bubble-tab-light"]');
+  const tabDark = doc.querySelector('[data-testid="ag-cmp-bubble-tab-dark"]');
+  const stage = doc.querySelector('[data-testid="ag-cmp-bubble-preview-stage"]');
+  const previewBubble = doc.querySelector('[data-testid="ag-cmp-bubble-preview"]');
+  const shapeDefaultBtn = doc.querySelector('[data-testid="ag-cmp-bubble-shape-default"]');
+  const shapePillBtn = doc.querySelector('[data-testid="ag-cmp-bubble-shape-pill"]');
+  const customPill = doc.querySelector('[data-testid="ag-cmp-bubble-preset-custom"]');
+  const colorInput = doc.querySelector('[data-testid="ag-cmp-bubble-color-input"]');
+  const strengthInput = doc.querySelector('[data-testid="ag-cmp-bubble-strength"]');
+  const strengthVal = doc.querySelector('[data-testid="ag-cmp-bubble-strength-val"]');
+  const oceanDot = doc.querySelector('[data-testid="ag-cmp-bubble-preset-ocean"]');
+
+  // Shape toggle switches live preview & root attribute between default and pill
+  assert.equal(shapeDefaultBtn.getAttribute('data-active'), '1');
+  assert.equal(shapePillBtn.getAttribute('data-active'), '0');
+  assert.equal(previewBubble.getAttribute('data-shape'), 'default');
+  assert.equal(doc.documentElement.hasAttribute('data-ag-cmp-bubble-shape'), false);
+  shapePillBtn.click();
+  assert.equal(shapePillBtn.getAttribute('data-active'), '1');
+  assert.equal(shapeDefaultBtn.getAttribute('data-active'), '0');
+  assert.equal(box.__agCompanion.getPrefs().userBubbleShape, 'pill');
+  assert.equal(previewBubble.getAttribute('data-shape'), 'pill');
+  assert.equal(doc.documentElement.getAttribute('data-ag-cmp-bubble-shape'), 'pill');
+  assert.equal(JSON.parse(storageMap.get('ag-cmp:ui-prefs:v1')).userBubbleShape, 'pill');
+  await new Promise((r) => setImmediate(r));
+  assert.equal(
+    rpcCalls.some((c) => c.method === 'settings.update' && c.params?.patch?.userBubbleShape === 'pill'),
+    true,
+  );
+
+  // Light tab custom hex + 100% solid must update only Light prefs
+  tabLight.click();
+  assert.equal(stage.getAttribute('data-preview-theme'), 'light');
+  customPill.click();
+  colorInput.value = '#edf3fd';
+  colorInput.dispatchEvent({ type: 'change', target: colorInput });
+  strengthInput.value = '100';
+  strengthInput.dispatchEvent({ type: 'change', target: strengthInput });
+  assert.equal(box.__agCompanion.getPrefs().userBubbleLightPreset, 'custom');
+  assert.equal(box.__agCompanion.getPrefs().userBubbleLightColor, '#EDF3FD');
+  assert.equal(box.__agCompanion.getPrefs().userBubbleLightStrength, 100);
+  assert.equal(strengthVal.textContent, '100% 实色');
+  assert.equal(doc.documentElement.getAttribute('data-ag-cmp-bubble-light-fg'), '1');
+  assert.equal(doc.documentElement.style['--ag-cmp-bubble-light-fg'], '#111827');
+  assert.equal(box.__agCompanion.getPrefs().userBubbleDarkPreset, 'slate');
+  assert.equal(box.__agCompanion.getPrefs().userBubbleDarkStrength, 32);
+
+  // Dark tab ocean swatch + 48% updates Dark prefs while preserving Light prefs
+  tabDark.click();
+  assert.equal(stage.getAttribute('data-preview-theme'), 'dark');
+  oceanDot.click();
+  strengthInput.value = '48';
+  strengthInput.dispatchEvent({ type: 'change', target: strengthInput });
+  assert.equal(box.__agCompanion.getPrefs().userBubbleDarkPreset, 'ocean');
+  assert.equal(box.__agCompanion.getPrefs().userBubbleDarkStrength, 48);
+  assert.equal(box.__agCompanion.getPrefs().userBubbleLightPreset, 'custom');
+  assert.equal(box.__agCompanion.getPrefs().userBubbleLightStrength, 100);
+  assert.equal(doc.documentElement.style['--ag-cmp-bubble-dark-tint'], '#2F6FB8');
+  assert.equal(JSON.parse(storageMap.get('ag-cmp:ui-prefs:v1')).userBubbleDarkPreset, 'ocean');
+  await new Promise((r) => setImmediate(r));
+  assert.equal(
+    rpcCalls.some((c) => c.method === 'settings.update' && c.params?.patch?.userBubbleDarkPreset === 'ocean'),
+    true,
+  );
+
+  // 5. Dispose cleans up Appearance section, styles, and badge/pill/bubble attributes cleanly.
   box.__agCompanion.dispose();
   assert.equal(doc.querySelectorAll('#ag-cmp-settings-sec').length, 0);
   assert.equal(doc.getElementById('ag-cmp-profile-card-css'), null);
   assert.equal(doc.documentElement.hasAttribute('data-ag-cmp-badge-style'), false);
+  assert.equal(doc.documentElement.hasAttribute('data-ag-cmp-pill-composer'), false);
+  assert.equal(doc.documentElement.hasAttribute('data-ag-cmp-user-bubble'), false);
+  assert.equal(doc.documentElement.hasAttribute('data-ag-cmp-bubble-shape'), false);
+  assert.equal(doc.documentElement.style['--ag-cmp-bubble-light-fg'], undefined);
 });
 
 test('hot-reload deduplicates stale Follow-up nodes, neuters superseded instances via bootSeq, and keeps Profile Card mounted', async () => {
@@ -494,6 +612,8 @@ test('hot-reload deduplicates stale Follow-up nodes, neuters superseded instance
   vm.runInNewContext(readFileSync(resolve(ROOT, 'src', 'renderer', 'profile-card.js'), 'utf8'), box);
   vm.runInNewContext(readFileSync(resolve(ROOT, 'src', 'renderer', 'followup-widget.js'), 'utf8'), box);
   vm.runInNewContext(readFileSync(resolve(ROOT, 'src', 'renderer', 'voice-orb.js'), 'utf8'), box);
+  vm.runInNewContext(readFileSync(resolve(ROOT, 'src', 'renderer', 'pill-composer.js'), 'utf8'), box);
+  vm.runInNewContext(readFileSync(resolve(ROOT, 'src', 'renderer', 'user-bubble.js'), 'utf8'), box);
   const bootstrapSrc = readFileSync(resolve(ROOT, 'src', 'renderer', 'bootstrap.js'), 'utf8');
 
   // First boot followed by second boot WITHOUT calling dispose() (simulates missed dispose / crashed intermediate boot).

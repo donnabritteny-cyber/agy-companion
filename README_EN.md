@@ -41,7 +41,7 @@
 
 ### 5. Native Settings → Appearance Panel
 - Injects a collapsible **Agy Companion** card at the bottom of Antigravity's native **Settings → Appearance** modal:
-  - **Independent Module Toggles**: Enable or disable **Profile & account card**, **Follow up**, and **Voice call orb** independently (voice orb turns Antigravity's voice call bar into a draggable, feather-light ink & Prussian blue 3D constellation orb with fluid multi-axis organic flow—floating gently when speaking and swirling cleanly with scattered fine outward-breathing spores while thinking, revealing controls on hover).
+  - **Independent Module Toggles**: Enable or disable **Profile & account card**, **Follow up**, **Voice call**, **Minimal pill composer** (voice call supports **Orb / Ambient glow** with centered 3-dot mini capsule and backdrop mutual exclusion; Minimal pill composer transforms the native input in-place into a clean single-row pill with an unobtrusive external micro-bar underneath), and **Dual-Theme User Message Bubble** (off by default; configure independent presets, custom colors, `10%–100%` blend strength, **Default / Pill** shape toggle, contrast-safe text, and live preview separately for Light and Dark modes).
   - **Pro Badge Style Selector**: Switch live between **Pearl** (`pearl`) and **Tinted** (`tinted`) with inline swatches syncing across both the sidebar card and the account switcher.
   - Preferences persist via both `localStorage` and host `state.json`.
 

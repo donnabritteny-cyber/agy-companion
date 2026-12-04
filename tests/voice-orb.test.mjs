@@ -128,9 +128,21 @@ function createOrbDomEnv() {
       removeAttribute(k) {
         attrs.delete(k);
       },
+      get firstChild() {
+        return el.children[0] || null;
+      },
       appendChild(child) {
+        if (child.parentElement) child.remove();
         child.parentElement = el;
         el.children.push(child);
+        return child;
+      },
+      insertBefore(child, refChild) {
+        if (child.parentElement) child.remove();
+        child.parentElement = el;
+        const idx = refChild ? el.children.indexOf(refChild) : -1;
+        if (idx >= 0) el.children.splice(idx, 0, child);
+        else el.children.push(child);
         return child;
       },
       remove() {
@@ -205,6 +217,7 @@ function createOrbDomEnv() {
     createElementNS: (_ns, t) => makeEl(t),
     querySelector: (sel) => findFirst(body, sel),
     querySelectorAll: (sel) => findAll(body, sel),
+    getElementById: (id) => findFirst(body, `#${id}`),
     addEventListener() {},
     removeEventListener() {},
   };
@@ -1042,6 +1055,182 @@ test('voice orb thinking mode renders feather-light Ink/Prussian blue constellat
   assert.ok(rgbaMatch, 'sphere uses rgba fill colors');
   const [, rStr, gStr, bStr] = rgbaMatch.match(/^rgba\((\d+),\s*(\d+),\s*(\d+),/);
   assert.ok(Number(bStr) > Number(rStr) && Number(bStr) > Number(gStr), 'palette stays ink/Prussian blue dominant');
+
+  ctl.destroy();
+  assert.equal(env.activeRafs.size, 0);
+});
+
+test('voice orb ambient mode mounts bottom aura, top-center 3-dot capsule, mutual exclusion, and cleans up on switch or hangup', () => {
+  const env = createOrbDomEnv();
+
+  const convView = env.makeEl('div');
+  convView.setAttribute('data-testid', 'conversation-view');
+  const existingMsg = env.makeEl('div');
+  convView.appendChild(existingMsg);
+
+  const voiceSlot = env.makeEl('div');
+  voiceSlot.setAttribute('data-testid', 'voice-teleprompter-slot');
+  const controls = env.makeEl('div');
+  controls.setAttribute('data-testid', 'voice-call-controls');
+  const whoTimer = env.makeEl('span');
+  whoTimer.textContent = 'Antigravity0:08';
+  const micBtn = env.makeEl('button');
+  micBtn.setAttribute('data-testid', 'voice-mute-button');
+  const spkBtn = env.makeEl('button');
+  spkBtn.setAttribute('data-testid', 'voice-call-agent-mute');
+  const endBtn = env.makeEl('button');
+  endBtn.setAttribute('data-testid', 'voice-call-end');
+  endBtn.textContent = 'End';
+  const repliesEl = env.makeEl('div');
+  repliesEl.setAttribute('data-testid', 'live-docked-replies');
+  repliesEl.textContent = '正在聆听';
+  controls.appendChild(whoTimer);
+  controls.appendChild(micBtn);
+  controls.appendChild(spkBtn);
+  controls.appendChild(endBtn);
+  voiceSlot.appendChild(controls);
+  voiceSlot.appendChild(repliesEl);
+
+  const composer = env.makeEl('div');
+  composer.setAttribute('data-testid', 'agent-input-box');
+  composer.getBoundingClientRect = () => ({ left: 320, top: 660, width: 640, height: 110 });
+
+  convView.appendChild(voiceSlot);
+  convView.appendChild(composer);
+  env.doc.body.appendChild(convView);
+
+  let visualMode = 'ambient';
+  const ctl = env.api.createVoiceOrbController({
+    doc: env.doc,
+    win: env.win,
+    isDestroyed: () => false,
+    getEnabled: () => true,
+    getVisualMode: () => visualMode,
+    getLang: () => 'zh-CN',
+    hasRunningTurn: () => false,
+  });
+
+  assert.equal(ctl.sync(), true);
+  assert.equal(env.doc.documentElement.getAttribute(env.api.AMBIENT_ATTR), '1');
+
+  const orb = env.doc.querySelector(`[data-testid="${env.api.ORB_ROOT_TESTID}"]`);
+  const pill = env.doc.querySelector('[data-testid="ag-cmp-voice-pill"]');
+  const ambient = env.doc.querySelector(`[data-testid="${env.api.AMBIENT_TESTID}"]`);
+  const dotsWrap = env.doc.querySelector('[data-testid="ag-cmp-voice-dots"]');
+
+  assert.ok(orb && pill && ambient && dotsWrap);
+  assert.equal(orb.getAttribute('data-visual'), 'ambient');
+  assert.equal(pill.getAttribute('data-side'), 'top');
+  assert.equal(orb.style.left, '640px');
+  assert.equal(orb.style.top, '624px');
+  assert.equal(convView.firstChild, ambient);
+  assert.equal(ambient.getAttribute('data-scope'), 'conv');
+  assert.equal(dotsWrap.children.length, 3);
+  assert.equal(ctl.getDebugState().visualMode, 'ambient');
+  assert.equal(ctl.getDebugState().ambientMounted, true);
+
+  // Dragging is disabled in ambient mode.
+  const orbBtn = env.doc.querySelector('[data-testid="ag-cmp-voice-orb-trigger"]');
+  orbBtn.dispatchEvent({ type: 'pointerdown', button: 0, clientX: 640, clientY: 624 });
+  env.win.dispatchEvent({ type: 'pointermove', clientX: 500, clientY: 500 });
+  env.win.dispatchEvent({ type: 'pointerup' });
+  assert.equal(orb.style.left, '640px');
+
+  // Gemini Live speaking steps GPU transforms & wave dots cleanly without drawing 3D canvas particles.
+  repliesEl.textContent = '你好，鲍鱼。';
+  ctl.sync();
+  env.arcRecords.length = 0;
+  let ts = 1000;
+  for (let i = 0; i < 8; i++) {
+    const first = env.activeRafs.entries().next();
+    if (first.done) break;
+    const [id, fn] = first.value;
+    env.activeRafs.delete(id);
+    ts += 32;
+    fn(ts);
+  }
+  assert.equal(env.arcRecords.length, 0);
+  const wash = env.doc.querySelector('.ag-cmp-voice-ambient-wash');
+  assert.ok(wash.style.transform.includes('translate3d(') && Number(wash.style.opacity) > 0);
+  assert.ok(dotsWrap.children[0].style.transform.includes('translate3d('));
+
+  // Switching live back to Orb unmounts ambient aura & clears html mutual exclusion flag.
+  visualMode = 'orb';
+  ctl.sync();
+  assert.equal(orb.getAttribute('data-visual'), 'orb');
+  assert.equal(env.doc.documentElement.hasAttribute(env.api.AMBIENT_ATTR), false);
+  assert.equal(env.doc.querySelector(`[data-testid="${env.api.AMBIENT_TESTID}"]`), null);
+
+  // Switching back to Ambient and then ending call stops rAF and clears ambient cleanly.
+  visualMode = 'ambient';
+  ctl.sync();
+  assert.equal(env.doc.documentElement.getAttribute(env.api.AMBIENT_ATTR), '1');
+  voiceSlot.remove();
+  assert.equal(ctl.sync(), false);
+  assert.equal(env.doc.documentElement.hasAttribute(env.api.AMBIENT_ATTR), false);
+  assert.equal(env.doc.querySelector(`[data-testid="${env.api.AMBIENT_TESTID}"]`), null);
+  assert.equal(env.activeRafs.size, 0);
+
+  // Verify mutual exclusion rule, GPU-only aura styles, and dialog-yielding z-index on .ag-cmp-voice-root.
+  const css = readFileSync(resolve(ROOT, 'src', 'renderer', 'styles.css'), 'utf8');
+  assert.ok(css.includes('html[data-ag-cmp-voice-ambient="1"] .ag-cs-conv-aura-host'));
+  const rootMatch = css.match(/\.ag-cmp-voice-root\s*\{([\s\S]*?)\}/);
+  assert.ok(rootMatch, '.ag-cmp-voice-root block must exist');
+  const zMatch = rootMatch[1].match(/z-index\s*:\s*(\d+)/);
+  assert.ok(zMatch && Number(zMatch[1]) < 50, 'voice root z-index must yield beneath native modals');
+  assert.ok(css.includes('body:has([role="dialog"]') && css.includes('.ag-cmp-voice-root'));
+  const ambBlock = css.slice(css.indexOf('.ag-cmp-voice-ambient {'), css.indexOf('.ag-cmp-voice-dots {'));
+  assert.equal(/filter\s*:\s*blur/i.test(ambBlock), false);
+});
+
+test('ambient 3-dot wave remains phase-continuous across thinking/speaking transitions after long uptime (>180s)', () => {
+  const env = createOrbDomEnv();
+  const ctl = env.api.createVoiceOrbController({
+    doc: env.doc,
+    win: env.win,
+    isDestroyed: () => false,
+    getEnabled: () => true,
+    getVisualMode: () => 'ambient',
+    getLang: () => 'zh-CN',
+  });
+
+  const stepOne = (dtMs) => {
+    const first = env.activeRafs.entries().next();
+    assert.equal(first.done, false);
+    const [id, fn] = first.value;
+    env.activeRafs.delete(id);
+    ts += dtMs;
+    fn(ts);
+  };
+
+  const readDotYs = () => {
+    const dots = env.doc.querySelector('[data-testid="ag-cmp-voice-dots"]').children;
+    return dots.map((d) => {
+      const m = String(d.style.transform || '').match(/translate3d\(0,\s*([-\d.]+)px,\s*0\)/);
+      assert.ok(m, `expected translate3d transform, got ${d.style.transform}`);
+      return Number(m[1]);
+    });
+  };
+
+  let ts = 1000;
+  ctl.setPreviewMode('listening');
+  // Advance past 190s uptime (dt clamped to 50ms per frame -> 3850 frames).
+  for (let i = 0; i < 3850; i++) stepOne(50);
+
+  let prevYs = readDotYs();
+  let maxDelta = 0;
+  for (const mode of ['thinking', 'speaking', 'listening', 'thinking']) {
+    ctl.setPreviewMode(mode);
+    for (let f = 0; f < 30; f++) {
+      stepOne(16);
+      const curYs = readDotYs();
+      for (let idx = 0; idx < 3; idx++) {
+        maxDelta = Math.max(maxDelta, Math.abs(curYs[idx] - prevYs[idx]));
+      }
+      prevYs = curYs;
+    }
+  }
+  assert.ok(maxDelta < 0.6, `expected smooth <=0.6px wave delta per 16ms frame, got ${maxDelta.toFixed(3)}px`);
 
   ctl.destroy();
   assert.equal(env.activeRafs.size, 0);

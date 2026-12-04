@@ -8,6 +8,8 @@
   const cardMod = G.__agCompanionProfileCard;
   const fuMod = G.__agCompanionFollowup;
   const voiceMod = G.__agCompanionVoiceOrb;
+  const pillMod = G.__agCompanionPillComposer;
+  const bubbleMod = G.__agCompanionUserBubble;
   if (!cardMod) return;
 
   let destroyed = false;
@@ -144,23 +146,109 @@
     } catch {}
   }
 
+  const FALLBACK_BUBBLE_PRESETS = {
+    accent: 'var(--primary)',
+    slate: '#52647A',
+    ocean: '#2F6FB8',
+    sage: '#3D7A64',
+    sand: '#9A6B3C',
+    plum: '#6F5A8E',
+  };
+  const FALLBACK_BUBBLE_DEFAULTS = {
+    enableUserBubble: false,
+    userBubbleShape: 'default',
+    userBubbleLightPreset: 'accent',
+    userBubbleLightColor: '#EDF3FD',
+    userBubbleLightStrength: 20,
+    userBubbleDarkPreset: 'slate',
+    userBubbleDarkColor: '#243044',
+    userBubbleDarkStrength: 32,
+  };
+  const normBubblePreset = (raw, def) =>
+    typeof bubbleMod?.normalizePreset === 'function'
+      ? bubbleMod.normalizePreset(raw, def)
+      : raw === 'custom' || Object.prototype.hasOwnProperty.call(FALLBACK_BUBBLE_PRESETS, raw)
+        ? raw
+        : def;
+  const normBubbleShape = (raw, def = 'default') =>
+    typeof bubbleMod?.normalizeShape === 'function'
+      ? bubbleMod.normalizeShape(raw, def)
+      : raw === 'pill' || raw === 'default'
+        ? raw
+        : def;
+  const normBubbleHex = (raw, def) => {
+    if (typeof bubbleMod?.normalizeHexColor === 'function') return bubbleMod.normalizeHexColor(raw, def);
+    const s = typeof raw === 'string' ? raw.trim() : '';
+    return /^#[0-9a-fA-F]{6}$/.test(s) ? s.toUpperCase() : def;
+  };
+  const normBubbleStrength = (raw, def) => {
+    if (typeof bubbleMod?.clampStrength === 'function') return bubbleMod.clampStrength(raw, def);
+    let n = NaN;
+    if (typeof raw === 'number') n = raw;
+    else if (typeof raw === 'string' && /^-?\d+(\.\d+)?$/.test(raw.trim())) n = Number(raw.trim());
+    return Number.isFinite(n) ? Math.max(10, Math.min(100, Math.round(n))) : def;
+  };
+  function setBubbleCssVar(el, name, val) {
+    if (typeof bubbleMod?.setCssVar === 'function') {
+      bubbleMod.setCssVar(el, name, val);
+      return;
+    }
+    const st = el?.style;
+    if (!st) return;
+    if (typeof st.setProperty === 'function') st.setProperty(name, String(val));
+    else st[name] = String(val);
+  }
+  function clearBubbleCssProp(el, name) {
+    if (typeof bubbleMod?.removeCssVar === 'function') {
+      bubbleMod.removeCssVar(el, name);
+      return;
+    }
+    const st = el?.style;
+    if (!st) return;
+    if (typeof st.removeProperty === 'function') st.removeProperty(name);
+    else delete st[name];
+  }
+
   function loadInitialPrefs() {
     const hostSet = bootCfg.initialState?.settings || {};
     const stored = readStorageJson(PREFS_STORAGE_KEY) || {};
+    const bDef = bubbleMod?.DEFAULT_BUBBLE_PREFS || FALLBACK_BUBBLE_DEFAULTS;
     const resolveBool = (k, def) => {
       if (typeof hostSet[k] === 'boolean') return hostSet[k];
       if (typeof stored[k] === 'boolean') return stored[k];
       return def;
+    };
+    const resolveVoiceVisual = () => {
+      if (hostSet.voiceVisualMode === 'orb' || hostSet.voiceVisualMode === 'ambient') return hostSet.voiceVisualMode;
+      if (stored.voiceVisualMode === 'orb' || stored.voiceVisualMode === 'ambient') return stored.voiceVisualMode;
+      return 'orb';
     };
     const resolveStyle = () => {
       if (hostSet.tierBadgeStyle === 'pearl' || hostSet.tierBadgeStyle === 'tinted') return hostSet.tierBadgeStyle;
       if (stored.tierBadgeStyle === 'pearl' || stored.tierBadgeStyle === 'tinted') return stored.tierBadgeStyle;
       return 'pearl';
     };
+    const pickHostOrStored = (k) => (hostSet[k] !== undefined ? hostSet[k] : stored[k]);
     return {
       enableProfileCard: resolveBool('enableProfileCard', true),
       enableFollowup: resolveBool('enableFollowup', true),
       enableVoiceOrb: resolveBool('enableVoiceOrb', true),
+      voiceVisualMode: resolveVoiceVisual(),
+      enablePillComposer: resolveBool('enablePillComposer', false),
+      enableUserBubble: resolveBool('enableUserBubble', bDef.enableUserBubble),
+      userBubbleShape: normBubbleShape(pickHostOrStored('userBubbleShape'), bDef.userBubbleShape),
+      userBubbleLightPreset: normBubblePreset(pickHostOrStored('userBubbleLightPreset'), bDef.userBubbleLightPreset),
+      userBubbleLightColor: normBubbleHex(pickHostOrStored('userBubbleLightColor'), bDef.userBubbleLightColor),
+      userBubbleLightStrength: normBubbleStrength(
+        pickHostOrStored('userBubbleLightStrength'),
+        bDef.userBubbleLightStrength,
+      ),
+      userBubbleDarkPreset: normBubblePreset(pickHostOrStored('userBubbleDarkPreset'), bDef.userBubbleDarkPreset),
+      userBubbleDarkColor: normBubbleHex(pickHostOrStored('userBubbleDarkColor'), bDef.userBubbleDarkColor),
+      userBubbleDarkStrength: normBubbleStrength(
+        pickHostOrStored('userBubbleDarkStrength'),
+        bDef.userBubbleDarkStrength,
+      ),
       tierBadgeStyle: resolveStyle(),
     };
   }
@@ -252,6 +340,38 @@
     let fuSwitchEl = null;
     let voLblEl = null;
     let voSwitchEl = null;
+    let voiceStyleRowEl = null;
+    let voiceStyleLblEl = null;
+    let voiceOrbModeBtnEl = null;
+    let voiceOrbModeLblEl = null;
+    let voiceAmbientModeBtnEl = null;
+    let voiceAmbientModeLblEl = null;
+    let pillCompLblEl = null;
+    let pillCompSwitchEl = null;
+    let bubbleLblEl = null;
+    let bubbleSwitchEl = null;
+    let bubblePanelEl = null;
+    let bubbleTabLightBtn = null;
+    let bubbleTabLightLbl = null;
+    let bubbleTabDarkBtn = null;
+    let bubbleTabDarkLbl = null;
+    let bubbleAccentBtn = null;
+    let bubbleAccentLbl = null;
+    let bubbleSwatchBtns = [];
+    let bubbleCustomLabel = null;
+    let bubbleCustomDot = null;
+    let bubbleCustomLbl = null;
+    let bubbleColorInput = null;
+    let bubbleStrengthLblEl = null;
+    let bubbleStrengthInput = null;
+    let bubbleStrengthValEl = null;
+    let bubbleShapeLblEl = null;
+    let bubbleShapeDefaultBtn = null;
+    let bubbleShapeDefaultLbl = null;
+    let bubbleShapePillBtn = null;
+    let bubbleShapePillLbl = null;
+    let bubblePreviewStageEl = null;
+    let bubblePreviewEl = null;
     let badgeRowEl = null;
     let badgeLblEl = null;
     let pearlBtnEl = null;
@@ -259,6 +379,20 @@
     let tintedBtnEl = null;
     let tintedLblEl = null;
     let isOpen = ['1', 'true'].includes(readStorageStr(SETTINGS_OPEN_KEY));
+    let activeBubbleTab = detectHostTheme();
+
+    function detectHostTheme() {
+      const html = targetDoc?.documentElement;
+      if (!html) return 'light';
+      const tokens = String(html.className || '').split(/\s+/);
+      const csTheme = String(html.getAttribute?.('data-ag-cs-theme') || '').toLowerCase();
+      if (tokens.includes('dark') || csTheme === 'dark') return 'dark';
+      if (tokens.includes('light') || csTheme === 'light') return 'light';
+      try {
+        if (G.matchMedia?.('(prefers-color-scheme: dark)')?.matches) return 'dark';
+      } catch {}
+      return 'light';
+    }
 
     function markNoTr(el) {
       if (el && typeof el.setAttribute === 'function') {
@@ -322,6 +456,32 @@
         'aria-hidden': 'true',
       });
       svg.appendChild(createSvgEl('polyline', { points: '6 9 12 15 18 9' }));
+      return svg;
+    }
+
+    function buildThemeIconSvg(theme) {
+      const svg = createSvgEl('svg', {
+        class: 'ag-cmp-bubble-tab-ico',
+        viewBox: '0 0 24 24',
+        width: '12',
+        height: '12',
+        fill: 'none',
+        stroke: 'currentColor',
+        'stroke-width': '2',
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+        'aria-hidden': 'true',
+      });
+      if (theme === 'dark') {
+        svg.appendChild(createSvgEl('path', { d: 'M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z' }));
+      } else {
+        svg.appendChild(createSvgEl('circle', { cx: '12', cy: '12', r: '4' }));
+        svg.appendChild(
+          createSvgEl('path', {
+            d: 'M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41',
+          }),
+        );
+      }
       return svg;
     }
 
@@ -440,41 +600,237 @@
       const fuRow = makeToggleRow('enableFollowup', 'ag-cmp-toggle-followup');
       const voRow = makeToggleRow('enableVoiceOrb', 'ag-cmp-toggle-voice-orb');
 
-      const bRow = targetDoc.createElement('div');
-      bRow.className = 'ag-cmp-set-row';
-      bRow.setAttribute('data-setting', 'tierBadgeStyle');
-
-      const bLbl = targetDoc.createElement('span');
-      bLbl.className = 'ag-cmp-set-row-lbl';
-
-      const seg = targetDoc.createElement('div');
-      seg.className = 'ag-cmp-set-seg';
-
-      const makeStyleBtn = (styleVal, testId) => {
+      const makeSegBtn = (key, val, testId, swatchStyle = null) => {
         const btn = targetDoc.createElement('button');
         btn.type = 'button';
         btn.className = 'ag-cmp-set-seg-btn';
         btn.setAttribute('data-testid', testId);
-        btn.setAttribute('data-value', styleVal);
-
-        const swatch = targetDoc.createElement('span');
-        swatch.className = 'ag-cmp-set-swatch';
-        swatch.setAttribute('data-style', styleVal);
-        swatch.textContent = 'Pro';
-
+        btn.setAttribute('data-value', val);
+        if (swatchStyle) {
+          const swatch = targetDoc.createElement('span');
+          swatch.className = 'ag-cmp-set-swatch';
+          swatch.setAttribute('data-style', swatchStyle);
+          swatch.textContent = 'Pro';
+          btn.appendChild(swatch);
+        }
         const lbl = targetDoc.createElement('span');
-        btn.appendChild(swatch);
         btn.appendChild(lbl);
-
         btn.addEventListener('click', (ev) => {
           ev.stopPropagation();
-          onUpdate({ tierBadgeStyle: styleVal });
+          onUpdate({ [key]: val });
         });
         return { btn, lbl };
       };
 
-      const pearl = makeStyleBtn('pearl', 'ag-cmp-badge-pearl');
-      const tinted = makeStyleBtn('tinted', 'ag-cmp-badge-tinted');
+      const vStyleRow = targetDoc.createElement('div');
+      vStyleRow.className = 'ag-cmp-set-row';
+      vStyleRow.setAttribute('data-setting', 'voiceVisualMode');
+      const vStyleLbl = targetDoc.createElement('span');
+      vStyleLbl.className = 'ag-cmp-set-row-lbl';
+      const vStyleSeg = targetDoc.createElement('div');
+      vStyleSeg.className = 'ag-cmp-set-seg';
+      const vOrbOpt = makeSegBtn('voiceVisualMode', 'orb', 'ag-cmp-voice-mode-orb');
+      const vAmbOpt = makeSegBtn('voiceVisualMode', 'ambient', 'ag-cmp-voice-mode-ambient');
+      vStyleSeg.appendChild(vOrbOpt.btn);
+      vStyleSeg.appendChild(vAmbOpt.btn);
+      vStyleRow.appendChild(vStyleLbl);
+      vStyleRow.appendChild(vStyleSeg);
+
+      const pillRow = makeToggleRow('enablePillComposer', 'ag-cmp-toggle-pill-composer');
+      const bubbleRow = makeToggleRow('enableUserBubble', 'ag-cmp-toggle-user-bubble');
+
+      const BUBBLE_SWATCH_KEYS = ['slate', 'ocean', 'sage', 'sand', 'plum'];
+      const BUBBLE_PRESET_MAP = bubbleMod?.PRESETS || FALLBACK_BUBBLE_PRESETS;
+      const bubbleFieldKeys = (theme) =>
+        theme === 'dark'
+          ? {
+              presetKey: 'userBubbleDarkPreset',
+              colorKey: 'userBubbleDarkColor',
+              strengthKey: 'userBubbleDarkStrength',
+            }
+          : {
+              presetKey: 'userBubbleLightPreset',
+              colorKey: 'userBubbleLightColor',
+              strengthKey: 'userBubbleLightStrength',
+            };
+
+      const bubblePanel = targetDoc.createElement('div');
+      bubblePanel.className = 'ag-cmp-bubble-panel';
+      bubblePanel.setAttribute('data-testid', 'ag-cmp-user-bubble-panel');
+
+      const bubbleBar = targetDoc.createElement('div');
+      bubbleBar.className = 'ag-cmp-bubble-bar';
+
+      const themeSeg = targetDoc.createElement('div');
+      themeSeg.className = 'ag-cmp-set-seg ag-cmp-bubble-theme-seg';
+      const makeThemeTabBtn = (theme, testId) => {
+        const btn = targetDoc.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ag-cmp-set-seg-btn';
+        btn.setAttribute('data-testid', testId);
+        btn.setAttribute('data-theme-tab', theme);
+        btn.appendChild(buildThemeIconSvg(theme));
+        const lbl = targetDoc.createElement('span');
+        btn.appendChild(lbl);
+        btn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          if (activeBubbleTab !== theme) {
+            activeBubbleTab = theme;
+            renderState();
+          }
+        });
+        return { btn, lbl };
+      };
+      const tabLight = makeThemeTabBtn('light', 'ag-cmp-bubble-tab-light');
+      const tabDark = makeThemeTabBtn('dark', 'ag-cmp-bubble-tab-dark');
+      themeSeg.appendChild(tabLight.btn);
+      themeSeg.appendChild(tabDark.btn);
+
+      const palette = targetDoc.createElement('div');
+      palette.className = 'ag-cmp-bubble-palette';
+
+      const accentBtn = targetDoc.createElement('button');
+      accentBtn.type = 'button';
+      accentBtn.className = 'ag-cmp-bubble-pill';
+      accentBtn.setAttribute('data-testid', 'ag-cmp-bubble-preset-accent');
+      accentBtn.setAttribute('data-preset', 'accent');
+      const accentDot = targetDoc.createElement('span');
+      accentDot.className = 'ag-cmp-bubble-pill-dot ag-cmp-bubble-accent-dot';
+      const accentLbl = targetDoc.createElement('span');
+      accentBtn.appendChild(accentDot);
+      accentBtn.appendChild(accentLbl);
+      accentBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const { presetKey } = bubbleFieldKeys(activeBubbleTab);
+        onUpdate({ [presetKey]: 'accent' });
+      });
+
+      const sep1 = targetDoc.createElement('span');
+      sep1.className = 'ag-cmp-bubble-sep';
+      sep1.setAttribute('aria-hidden', 'true');
+
+      palette.appendChild(accentBtn);
+      palette.appendChild(sep1);
+
+      const swatchBtns = BUBBLE_SWATCH_KEYS.map((key) => {
+        const btn = targetDoc.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ag-cmp-bubble-dot-btn';
+        btn.setAttribute('data-testid', `ag-cmp-bubble-preset-${key}`);
+        btn.setAttribute('data-preset', key);
+        btn.style.backgroundColor = BUBBLE_PRESET_MAP[key] || '#52647A';
+        btn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          const { presetKey } = bubbleFieldKeys(activeBubbleTab);
+          onUpdate({ [presetKey]: key });
+        });
+        palette.appendChild(btn);
+        return { key, btn };
+      });
+
+      const sep2 = targetDoc.createElement('span');
+      sep2.className = 'ag-cmp-bubble-sep';
+      sep2.setAttribute('aria-hidden', 'true');
+      palette.appendChild(sep2);
+
+      const customLabel = targetDoc.createElement('label');
+      customLabel.className = 'ag-cmp-bubble-pill ag-cmp-bubble-custom';
+      customLabel.setAttribute('data-testid', 'ag-cmp-bubble-preset-custom');
+      customLabel.setAttribute('data-preset', 'custom');
+      const customDot = targetDoc.createElement('span');
+      customDot.className = 'ag-cmp-bubble-pill-dot ag-cmp-bubble-custom-dot';
+      const customLbl = targetDoc.createElement('span');
+      const colorInput = targetDoc.createElement('input');
+      colorInput.type = 'color';
+      colorInput.className = 'ag-cmp-bubble-color-input';
+      colorInput.setAttribute('data-testid', 'ag-cmp-bubble-color-input');
+      customLabel.appendChild(customDot);
+      customLabel.appendChild(customLbl);
+      customLabel.appendChild(colorInput);
+      customLabel.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const { presetKey } = bubbleFieldKeys(activeBubbleTab);
+        if (getPrefs()[presetKey] !== 'custom') {
+          onUpdate({ [presetKey]: 'custom' });
+        }
+      });
+      const handleColorPick = (deferRpc) => {
+        const { presetKey, colorKey } = bubbleFieldKeys(activeBubbleTab);
+        const cur = getPrefs();
+        const hex = normBubbleHex(colorInput.value, cur[colorKey]);
+        onUpdate({ [presetKey]: 'custom', [colorKey]: hex }, deferRpc ? { deferRpc: true } : undefined);
+      };
+      colorInput.addEventListener('click', (ev) => ev.stopPropagation());
+      colorInput.addEventListener('input', () => handleColorPick(true));
+      colorInput.addEventListener('change', () => handleColorPick(false));
+      palette.appendChild(customLabel);
+
+      bubbleBar.appendChild(themeSeg);
+      bubbleBar.appendChild(palette);
+
+      const sliderRow = targetDoc.createElement('div');
+      sliderRow.className = 'ag-cmp-bubble-slider-row';
+      const sliderLbl = targetDoc.createElement('span');
+      sliderLbl.className = 'ag-cmp-bubble-slider-lbl';
+      const strengthInput = targetDoc.createElement('input');
+      strengthInput.type = 'range';
+      strengthInput.min = '10';
+      strengthInput.max = '100';
+      strengthInput.step = '1';
+      strengthInput.className = 'ag-cmp-bubble-range';
+      strengthInput.setAttribute('data-testid', 'ag-cmp-bubble-strength');
+      const sliderVal = targetDoc.createElement('span');
+      sliderVal.className = 'ag-cmp-bubble-slider-val';
+      sliderVal.setAttribute('data-testid', 'ag-cmp-bubble-strength-val');
+      const handleStrengthChange = (deferRpc) => {
+        const { strengthKey } = bubbleFieldKeys(activeBubbleTab);
+        const defVal = activeBubbleTab === 'dark' ? 32 : 20;
+        const val = normBubbleStrength(strengthInput.value, defVal);
+        onUpdate({ [strengthKey]: val }, deferRpc ? { deferRpc: true } : undefined);
+      };
+      strengthInput.addEventListener('click', (ev) => ev.stopPropagation());
+      strengthInput.addEventListener('input', () => handleStrengthChange(true));
+      strengthInput.addEventListener('change', () => handleStrengthChange(false));
+      sliderRow.appendChild(sliderLbl);
+      sliderRow.appendChild(strengthInput);
+      sliderRow.appendChild(sliderVal);
+
+      const shapeRow = targetDoc.createElement('div');
+      shapeRow.className = 'ag-cmp-bubble-shape-row';
+      shapeRow.setAttribute('data-setting', 'userBubbleShape');
+      const shapeLbl = targetDoc.createElement('span');
+      shapeLbl.className = 'ag-cmp-bubble-slider-lbl';
+      const shapeSeg = targetDoc.createElement('div');
+      shapeSeg.className = 'ag-cmp-set-seg';
+      const shapeDefault = makeSegBtn('userBubbleShape', 'default', 'ag-cmp-bubble-shape-default');
+      const shapePill = makeSegBtn('userBubbleShape', 'pill', 'ag-cmp-bubble-shape-pill');
+      shapeSeg.appendChild(shapeDefault.btn);
+      shapeSeg.appendChild(shapePill.btn);
+      shapeRow.appendChild(shapeLbl);
+      shapeRow.appendChild(shapeSeg);
+
+      const previewStage = targetDoc.createElement('div');
+      previewStage.className = 'ag-cmp-bubble-stage';
+      previewStage.setAttribute('data-testid', 'ag-cmp-bubble-preview-stage');
+      const previewBubble = targetDoc.createElement('div');
+      previewBubble.className = 'ag-cmp-bubble-preview';
+      previewBubble.setAttribute('data-testid', 'ag-cmp-bubble-preview');
+      previewStage.appendChild(previewBubble);
+
+      bubblePanel.appendChild(bubbleBar);
+      bubblePanel.appendChild(sliderRow);
+      bubblePanel.appendChild(shapeRow);
+      bubblePanel.appendChild(previewStage);
+
+      const bRow = targetDoc.createElement('div');
+      bRow.className = 'ag-cmp-set-row';
+      bRow.setAttribute('data-setting', 'tierBadgeStyle');
+      const bLbl = targetDoc.createElement('span');
+      bLbl.className = 'ag-cmp-set-row-lbl';
+      const seg = targetDoc.createElement('div');
+      seg.className = 'ag-cmp-set-seg';
+      const pearl = makeSegBtn('tierBadgeStyle', 'pearl', 'ag-cmp-badge-pearl', 'pearl');
+      const tinted = makeSegBtn('tierBadgeStyle', 'tinted', 'ag-cmp-badge-tinted', 'tinted');
       seg.appendChild(pearl.btn);
       seg.appendChild(tinted.btn);
       bRow.appendChild(bLbl);
@@ -483,6 +839,10 @@
       body.appendChild(profRow.row);
       body.appendChild(fuRow.row);
       body.appendChild(voRow.row);
+      body.appendChild(vStyleRow);
+      body.appendChild(pillRow.row);
+      body.appendChild(bubbleRow.row);
+      body.appendChild(bubblePanel);
       body.appendChild(bRow);
 
       head.addEventListener('click', (ev) => {
@@ -506,6 +866,38 @@
       fuSwitchEl = fuRow.sw;
       voLblEl = voRow.lbl;
       voSwitchEl = voRow.sw;
+      voiceStyleRowEl = vStyleRow;
+      voiceStyleLblEl = vStyleLbl;
+      voiceOrbModeBtnEl = vOrbOpt.btn;
+      voiceOrbModeLblEl = vOrbOpt.lbl;
+      voiceAmbientModeBtnEl = vAmbOpt.btn;
+      voiceAmbientModeLblEl = vAmbOpt.lbl;
+      pillCompLblEl = pillRow.lbl;
+      pillCompSwitchEl = pillRow.sw;
+      bubbleLblEl = bubbleRow.lbl;
+      bubbleSwitchEl = bubbleRow.sw;
+      bubblePanelEl = bubblePanel;
+      bubbleTabLightBtn = tabLight.btn;
+      bubbleTabLightLbl = tabLight.lbl;
+      bubbleTabDarkBtn = tabDark.btn;
+      bubbleTabDarkLbl = tabDark.lbl;
+      bubbleAccentBtn = accentBtn;
+      bubbleAccentLbl = accentLbl;
+      bubbleSwatchBtns = swatchBtns;
+      bubbleCustomLabel = customLabel;
+      bubbleCustomDot = customDot;
+      bubbleCustomLbl = customLbl;
+      bubbleColorInput = colorInput;
+      bubbleStrengthLblEl = sliderLbl;
+      bubbleStrengthInput = strengthInput;
+      bubbleStrengthValEl = sliderVal;
+      bubbleShapeLblEl = shapeLbl;
+      bubbleShapeDefaultBtn = shapeDefault.btn;
+      bubbleShapeDefaultLbl = shapeDefault.lbl;
+      bubbleShapePillBtn = shapePill.btn;
+      bubbleShapePillLbl = shapePill.lbl;
+      bubblePreviewStageEl = previewStage;
+      bubblePreviewEl = previewBubble;
       badgeRowEl = bRow;
       badgeLblEl = bLbl;
       pearlBtnEl = pearl.btn;
@@ -522,6 +914,7 @@
       const cardOn = prefs.enableProfileCard !== false;
       const fuOn = prefs.enableFollowup !== false;
       const voOn = prefs.enableVoiceOrb !== false;
+      const voiceVisual = prefs.voiceVisualMode === 'ambient' ? 'ambient' : 'orb';
       const badgeStyle = prefs.tierBadgeStyle === 'tinted' ? 'tinted' : 'pearl';
 
       headBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
@@ -540,6 +933,105 @@
         voLblEl.textContent = txt.settingsRowVoiceOrb || '语音通话球体';
         voSwitchEl.setAttribute('aria-checked', voOn ? 'true' : 'false');
         voSwitchEl.setAttribute('aria-label', voLblEl.textContent);
+      }
+
+      if (voiceStyleRowEl) {
+        voiceStyleLblEl.textContent = txt.settingsRowVoiceStyle || '语音通话形态';
+        if (voOn) voiceStyleRowEl.removeAttribute('data-dimmed');
+        else voiceStyleRowEl.setAttribute('data-dimmed', '1');
+        voiceOrbModeLblEl.textContent = txt.settingsVoiceModeOrb || '粒子球';
+        voiceAmbientModeLblEl.textContent = txt.settingsVoiceModeAmbient || '背景光晕';
+        voiceOrbModeBtnEl.setAttribute('data-active', voiceVisual === 'orb' ? '1' : '0');
+        voiceAmbientModeBtnEl.setAttribute('data-active', voiceVisual === 'ambient' ? '1' : '0');
+      }
+
+      if (pillCompLblEl && pillCompSwitchEl) {
+        const pillOn = prefs.enablePillComposer === true;
+        pillCompLblEl.textContent = txt.settingsRowPillComposer || '极简胶囊输入框';
+        pillCompSwitchEl.setAttribute('aria-checked', pillOn ? 'true' : 'false');
+        pillCompSwitchEl.setAttribute('aria-label', pillCompLblEl.textContent);
+      }
+
+      if (bubbleLblEl && bubbleSwitchEl && bubblePanelEl) {
+        const bubbleOn = prefs.enableUserBubble === true;
+        bubbleLblEl.textContent = txt.settingsRowUserBubble || '用户消息气泡';
+        bubbleSwitchEl.setAttribute('aria-checked', bubbleOn ? 'true' : 'false');
+        bubbleSwitchEl.setAttribute('aria-label', bubbleLblEl.textContent);
+        bubblePanelEl.hidden = !bubbleOn;
+
+        bubbleTabLightLbl.textContent = txt.settingsBubbleLight || '浅色';
+        bubbleTabDarkLbl.textContent = txt.settingsBubbleDark || '深色';
+        bubbleTabLightBtn.setAttribute('data-active', activeBubbleTab === 'light' ? '1' : '0');
+        bubbleTabDarkBtn.setAttribute('data-active', activeBubbleTab === 'dark' ? '1' : '0');
+
+        const isDarkTab = activeBubbleTab === 'dark';
+        const bDef = bubbleMod?.DEFAULT_BUBBLE_PREFS || FALLBACK_BUBBLE_DEFAULTS;
+        const rawPreset = isDarkTab ? prefs.userBubbleDarkPreset : prefs.userBubbleLightPreset;
+        const rawColor = isDarkTab ? prefs.userBubbleDarkColor : prefs.userBubbleLightColor;
+        const rawStrength = isDarkTab ? prefs.userBubbleDarkStrength : prefs.userBubbleLightStrength;
+        const vars =
+          typeof bubbleMod?.computeBubbleThemeVars === 'function'
+            ? bubbleMod.computeBubbleThemeVars(activeBubbleTab, prefs)
+            : {
+                preset: normBubblePreset(rawPreset, isDarkTab ? bDef.userBubbleDarkPreset : bDef.userBubbleLightPreset),
+                color: normBubbleHex(rawColor, isDarkTab ? bDef.userBubbleDarkColor : bDef.userBubbleLightColor),
+                strength: normBubbleStrength(
+                  rawStrength,
+                  isDarkTab ? bDef.userBubbleDarkStrength : bDef.userBubbleLightStrength,
+                ),
+                fg: '',
+              };
+        if (!vars.tint) {
+          vars.tint =
+            vars.preset === 'custom' ? vars.color : FALLBACK_BUBBLE_PRESETS[vars.preset] || FALLBACK_BUBBLE_PRESETS.accent;
+          vars.borderStrength = Math.min(100, vars.strength + 16);
+        }
+
+        bubbleAccentLbl.textContent = txt.settingsBubbleAccent || '强调色';
+        bubbleAccentBtn.setAttribute('data-active', vars.preset === 'accent' ? '1' : '0');
+        const labelKeyMap = {
+          slate: ['settingsBubblePresetSlate', 'Slate'],
+          ocean: ['settingsBubblePresetOcean', 'Ocean'],
+          sage: ['settingsBubblePresetSage', 'Sage'],
+          sand: ['settingsBubblePresetSand', 'Sand'],
+          plum: ['settingsBubblePresetPlum', 'Plum'],
+        };
+        for (const item of bubbleSwatchBtns) {
+          const [lk, fallbackName] = labelKeyMap[item.key] || ['', item.key];
+          const label = txt[lk] || fallbackName;
+          item.btn.setAttribute('data-active', vars.preset === item.key ? '1' : '0');
+          item.btn.setAttribute('title', label);
+          item.btn.setAttribute('aria-label', label);
+        }
+        bubbleCustomLbl.textContent = txt.settingsBubbleCustom || '自定义';
+        bubbleCustomLabel.setAttribute('data-active', vars.preset === 'custom' ? '1' : '0');
+        bubbleCustomDot.style.backgroundColor = vars.color;
+        bubbleColorInput.value = vars.color;
+        bubbleColorInput.setAttribute('value', vars.color);
+        bubbleColorInput.setAttribute('aria-label', bubbleCustomLbl.textContent);
+
+        bubbleStrengthLblEl.textContent = txt.settingsBubbleStrength || '混合强度';
+        bubbleStrengthInput.value = String(vars.strength);
+        bubbleStrengthInput.setAttribute('aria-label', bubbleStrengthLblEl.textContent);
+        setBubbleCssVar(bubbleStrengthInput, '--ag-cmp-range-pct', `${Math.round(((vars.strength - 10) / 90) * 100)}%`);
+        bubbleStrengthValEl.textContent =
+          vars.strength >= 100 ? `100% ${txt.settingsBubbleSolid || '实色'}` : `${vars.strength}%`;
+
+        const shape = normBubbleShape(prefs.userBubbleShape, bDef.userBubbleShape);
+        bubbleShapeLblEl.textContent = txt.settingsBubbleShape || '气泡形状';
+        bubbleShapeDefaultLbl.textContent = txt.settingsBubbleShapeDefault || '默认';
+        bubbleShapePillLbl.textContent = txt.settingsBubbleShapePill || '胶囊';
+        bubbleShapeDefaultBtn.setAttribute('data-active', shape === 'default' ? '1' : '0');
+        bubbleShapePillBtn.setAttribute('data-active', shape === 'pill' ? '1' : '0');
+
+        bubblePreviewStageEl.setAttribute('data-preview-theme', activeBubbleTab);
+        bubblePreviewEl.setAttribute('data-shape', shape);
+        setBubbleCssVar(bubblePreviewEl, '--ag-cmp-pv-tint', vars.tint);
+        setBubbleCssVar(bubblePreviewEl, '--ag-cmp-pv-strength', `${vars.strength}%`);
+        setBubbleCssVar(bubblePreviewEl, '--ag-cmp-pv-border-strength', `${vars.borderStrength}%`);
+        if (vars.fg) setBubbleCssVar(bubblePreviewEl, '--ag-cmp-pv-fg', vars.fg);
+        else clearBubbleCssProp(bubblePreviewEl, '--ag-cmp-pv-fg');
+        bubblePreviewEl.textContent = txt.settingsBubblePreview || '帮我检查一下这段实现有没有边界问题';
       }
 
       badgeLblEl.textContent = txt.settingsRowBadgeStyle || 'Pro 标签样式';
@@ -580,6 +1072,38 @@
       fuSwitchEl = null;
       voLblEl = null;
       voSwitchEl = null;
+      voiceStyleRowEl = null;
+      voiceStyleLblEl = null;
+      voiceOrbModeBtnEl = null;
+      voiceOrbModeLblEl = null;
+      voiceAmbientModeBtnEl = null;
+      voiceAmbientModeLblEl = null;
+      pillCompLblEl = null;
+      pillCompSwitchEl = null;
+      bubbleLblEl = null;
+      bubbleSwitchEl = null;
+      bubblePanelEl = null;
+      bubbleTabLightBtn = null;
+      bubbleTabLightLbl = null;
+      bubbleTabDarkBtn = null;
+      bubbleTabDarkLbl = null;
+      bubbleAccentBtn = null;
+      bubbleAccentLbl = null;
+      bubbleSwatchBtns = [];
+      bubbleCustomLabel = null;
+      bubbleCustomDot = null;
+      bubbleCustomLbl = null;
+      bubbleColorInput = null;
+      bubbleStrengthLblEl = null;
+      bubbleStrengthInput = null;
+      bubbleStrengthValEl = null;
+      bubbleShapeLblEl = null;
+      bubbleShapeDefaultBtn = null;
+      bubbleShapeDefaultLbl = null;
+      bubbleShapePillBtn = null;
+      bubbleShapePillLbl = null;
+      bubblePreviewStageEl = null;
+      bubblePreviewEl = null;
       badgeRowEl = null;
       badgeLblEl = null;
       pearlBtnEl = null;
@@ -631,22 +1155,166 @@
         win: G,
         isDestroyed: isStopped,
         getEnabled: () => companionPrefs.enableVoiceOrb !== false,
+        getVisualMode: () => (companionPrefs.voiceVisualMode === 'ambient' ? 'ambient' : 'orb'),
         getLang: () =>
           G.__agCompanionI18n?.resolveLanguage?.(bootCfg.initialState?.settings?.language, doc, G) || 'zh-CN',
         hasRunningTurn: () => runningIds.size > 0,
       })
     : null;
 
-  let settingsPanelCtl = null;
+  const pillComposerCtl = pillMod?.createPillComposerController
+    ? pillMod.createPillComposerController({
+        doc,
+        win: G,
+        isDestroyed: isStopped,
+        getEnabled: () => companionPrefs.enablePillComposer === true,
+      })
+    : null;
 
-  function updatePrefs(patch = {}) {
+  const userBubbleCtl = bubbleMod?.createUserBubbleController
+    ? bubbleMod.createUserBubbleController({
+        doc,
+        isDestroyed: isStopped,
+        getPrefs: () => companionPrefs,
+      })
+    : null;
+
+  let settingsPanelCtl = null;
+  let bubbleRpcTimer = 0;
+  let pendingRpcPatch = {};
+
+  function applySettingsResponse(res) {
+    if (isStopped() || !res?.settings || typeof res.settings !== 'object') return;
+    const bDef = bubbleMod?.DEFAULT_BUBBLE_PREFS || FALLBACK_BUBBLE_DEFAULTS;
+    const merged = { ...companionPrefs };
+    let changed = false;
+    for (const k of ['enableProfileCard', 'enableFollowup', 'enableVoiceOrb', 'enablePillComposer', 'enableUserBubble']) {
+      if (typeof res.settings[k] === 'boolean' && res.settings[k] !== merged[k]) {
+        merged[k] = res.settings[k];
+        changed = true;
+      }
+    }
+    if (
+      (res.settings.voiceVisualMode === 'orb' || res.settings.voiceVisualMode === 'ambient') &&
+      res.settings.voiceVisualMode !== merged.voiceVisualMode
+    ) {
+      merged.voiceVisualMode = res.settings.voiceVisualMode;
+      changed = true;
+    }
+    if (
+      (res.settings.tierBadgeStyle === 'pearl' || res.settings.tierBadgeStyle === 'tinted') &&
+      res.settings.tierBadgeStyle !== merged.tierBadgeStyle
+    ) {
+      merged.tierBadgeStyle = res.settings.tierBadgeStyle;
+      changed = true;
+    }
+    if (typeof res.settings.userBubbleShape === 'string') {
+      const val = normBubbleShape(res.settings.userBubbleShape, merged.userBubbleShape || bDef.userBubbleShape);
+      if (val !== merged.userBubbleShape) {
+        merged.userBubbleShape = val;
+        changed = true;
+      }
+    }
+    for (const [k, def] of [
+      ['userBubbleLightPreset', bDef.userBubbleLightPreset],
+      ['userBubbleDarkPreset', bDef.userBubbleDarkPreset],
+    ]) {
+      if (typeof res.settings[k] === 'string') {
+        const val = normBubblePreset(res.settings[k], merged[k] || def);
+        if (val !== merged[k]) {
+          merged[k] = val;
+          changed = true;
+        }
+      }
+    }
+    for (const [k, def] of [
+      ['userBubbleLightColor', bDef.userBubbleLightColor],
+      ['userBubbleDarkColor', bDef.userBubbleDarkColor],
+    ]) {
+      if (typeof res.settings[k] === 'string') {
+        const val = normBubbleHex(res.settings[k], merged[k] || def);
+        if (val !== merged[k]) {
+          merged[k] = val;
+          changed = true;
+        }
+      }
+    }
+    for (const [k, def] of [
+      ['userBubbleLightStrength', bDef.userBubbleLightStrength],
+      ['userBubbleDarkStrength', bDef.userBubbleDarkStrength],
+    ]) {
+      if (res.settings[k] !== undefined) {
+        const val = normBubbleStrength(res.settings[k], merged[k] || def);
+        if (val !== merged[k]) {
+          merged[k] = val;
+          changed = true;
+        }
+      }
+    }
+    if (changed) {
+      companionPrefs = merged;
+      writeStorageStr(PREFS_STORAGE_KEY, JSON.stringify(merged));
+      applyRootBadgeAttr();
+      controller.sync();
+      followupCtl?.sync?.();
+      voiceOrbCtl?.sync?.();
+      pillComposerCtl?.sync?.();
+      userBubbleCtl?.sync?.();
+      settingsPanelCtl?.sync?.();
+    }
+  }
+
+  function flushPrefsRpc() {
+    if (isStopped()) return;
+    const outPatch = pendingRpcPatch;
+    pendingRpcPatch = {};
+    if (!outPatch || Object.keys(outPatch).length === 0) return;
+    void Promise.resolve(rpcCall('settings.update', { patch: outPatch })).then(applySettingsResponse);
+  }
+
+  function updatePrefs(patch = {}, opts = {}) {
     if (isStopped() || !patch || typeof patch !== 'object') return companionPrefs;
     const next = { ...companionPrefs };
-    if (typeof patch.enableProfileCard === 'boolean') next.enableProfileCard = patch.enableProfileCard;
-    if (typeof patch.enableFollowup === 'boolean') next.enableFollowup = patch.enableFollowup;
-    if (typeof patch.enableVoiceOrb === 'boolean') next.enableVoiceOrb = patch.enableVoiceOrb;
+    const rpcDelta = {};
+    for (const k of ['enableProfileCard', 'enableFollowup', 'enableVoiceOrb', 'enablePillComposer', 'enableUserBubble']) {
+      if (typeof patch[k] === 'boolean') {
+        next[k] = patch[k];
+        rpcDelta[k] = patch[k];
+      }
+    }
+    if (patch.voiceVisualMode === 'orb' || patch.voiceVisualMode === 'ambient') {
+      next.voiceVisualMode = patch.voiceVisualMode;
+      rpcDelta.voiceVisualMode = patch.voiceVisualMode;
+    }
     if (patch.tierBadgeStyle === 'pearl' || patch.tierBadgeStyle === 'tinted') {
       next.tierBadgeStyle = patch.tierBadgeStyle;
+      rpcDelta.tierBadgeStyle = patch.tierBadgeStyle;
+    }
+    if (typeof patch.userBubbleShape === 'string') {
+      const val = normBubbleShape(patch.userBubbleShape, next.userBubbleShape);
+      next.userBubbleShape = val;
+      rpcDelta.userBubbleShape = val;
+    }
+    for (const k of ['userBubbleLightPreset', 'userBubbleDarkPreset']) {
+      if (typeof patch[k] === 'string') {
+        const val = normBubblePreset(patch[k], next[k]);
+        next[k] = val;
+        rpcDelta[k] = val;
+      }
+    }
+    for (const k of ['userBubbleLightColor', 'userBubbleDarkColor']) {
+      if (typeof patch[k] === 'string') {
+        const val = normBubbleHex(patch[k], next[k]);
+        next[k] = val;
+        rpcDelta[k] = val;
+      }
+    }
+    for (const k of ['userBubbleLightStrength', 'userBubbleDarkStrength']) {
+      if (patch[k] !== undefined) {
+        const val = normBubbleStrength(patch[k], next[k]);
+        next[k] = val;
+        rpcDelta[k] = val;
+      }
     }
     companionPrefs = next;
     writeStorageStr(PREFS_STORAGE_KEY, JSON.stringify(next));
@@ -655,34 +1323,21 @@
     controller.sync();
     followupCtl?.sync?.();
     voiceOrbCtl?.sync?.();
+    pillComposerCtl?.sync?.();
+    userBubbleCtl?.sync?.();
     settingsPanelCtl?.sync?.();
-    void Promise.resolve(rpcCall('settings.update', { patch })).then((res) => {
-      if (isStopped() || !res?.settings || typeof res.settings !== 'object') return;
-      const merged = { ...companionPrefs };
-      let changed = false;
-      for (const k of ['enableProfileCard', 'enableFollowup', 'enableVoiceOrb']) {
-        if (typeof res.settings[k] === 'boolean' && res.settings[k] !== merged[k]) {
-          merged[k] = res.settings[k];
-          changed = true;
-        }
-      }
-      if (
-        (res.settings.tierBadgeStyle === 'pearl' || res.settings.tierBadgeStyle === 'tinted') &&
-        res.settings.tierBadgeStyle !== merged.tierBadgeStyle
-      ) {
-        merged.tierBadgeStyle = res.settings.tierBadgeStyle;
-        changed = true;
-      }
-      if (changed) {
-        companionPrefs = merged;
-        writeStorageStr(PREFS_STORAGE_KEY, JSON.stringify(merged));
-        applyRootBadgeAttr();
-        controller.sync();
-        followupCtl?.sync?.();
-        voiceOrbCtl?.sync?.();
-        settingsPanelCtl?.sync?.();
-      }
-    });
+    Object.assign(pendingRpcPatch, rpcDelta);
+    if (opts && opts.deferRpc) {
+      clearTimeout(bubbleRpcTimer);
+      bubbleRpcTimer = setTimeout(() => {
+        bubbleRpcTimer = 0;
+        flushPrefsRpc();
+      }, 140);
+    } else {
+      clearTimeout(bubbleRpcTimer);
+      bubbleRpcTimer = 0;
+      flushPrefsRpc();
+    }
     return companionPrefs;
   }
 
@@ -885,6 +1540,8 @@
       controller.sync();
       followupCtl?.sync?.();
       voiceOrbCtl?.sync?.();
+      pillComposerCtl?.sync?.();
+      userBubbleCtl?.sync?.();
       settingsPanelCtl?.sync?.();
     }, 64);
   }
@@ -985,6 +1642,7 @@
     }
     detectSidebarCollapsed();
     voiceOrbCtl?.sync?.();
+    pillComposerCtl?.sync?.();
   };
 
   function dispose() {
@@ -993,6 +1651,9 @@
     const isCurrentOwner = G.__agCompanionBootSeq === bootToken;
     clearTimeout(syncTimer);
     syncTimer = 0;
+    clearTimeout(bubbleRpcTimer);
+    bubbleRpcTimer = 0;
+    pendingRpcPatch = {};
     try {
       mutObserver?.disconnect();
     } catch {}
@@ -1025,6 +1686,12 @@
         voiceOrbCtl?.destroy?.();
       } catch {}
       try {
+        pillComposerCtl?.destroy?.();
+      } catch {}
+      try {
+        userBubbleCtl?.destroy?.();
+      } catch {}
+      try {
         controller.destroy();
       } catch {}
       try {
@@ -1050,6 +1717,8 @@
       controller.sync();
       followupCtl?.sync?.();
       voiceOrbCtl?.sync?.();
+      pillComposerCtl?.sync?.();
+      userBubbleCtl?.sync?.();
       settingsPanelCtl?.sync?.();
     },
     getPrefs: () => ({ ...companionPrefs }),
@@ -1067,6 +1736,8 @@
       profile: controller.getDebugState(),
       followups: followupCtl?.getDebugState?.() || null,
       voiceOrb: voiceOrbCtl?.getDebugState?.() || null,
+      pillComposer: pillComposerCtl?.getDebugState?.() || null,
+      userBubble: userBubbleCtl?.getDebugState?.() || null,
     }),
     _testHelpers: {
       isSummaryRunning,
@@ -1089,6 +1760,8 @@
     controller.sync();
     followupCtl?.sync?.();
     voiceOrbCtl?.sync?.();
+    pillComposerCtl?.sync?.();
+    userBubbleCtl?.sync?.();
     settingsPanelCtl?.sync?.();
   } catch (err) {
     try {

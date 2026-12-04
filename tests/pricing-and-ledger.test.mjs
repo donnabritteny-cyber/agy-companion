@@ -221,41 +221,109 @@ test('monthly recurring grant accrues on total credits only and clamps month-end
   }
 });
 
-test('store validates and persists enableProfileCard, enableFollowup, enableVoiceOrb, and tierBadgeStyle preferences', () => {
+test('store validates and persists enableProfileCard, enableFollowup, enableVoiceOrb, voiceVisualMode, enablePillComposer, enableUserBubble, userBubble*, and tierBadgeStyle preferences', () => {
   assert.equal(DEFAULT_SETTINGS.enableProfileCard, true);
   assert.equal(DEFAULT_SETTINGS.enableFollowup, true);
   assert.equal(DEFAULT_SETTINGS.enableVoiceOrb, true);
+  assert.equal(DEFAULT_SETTINGS.voiceVisualMode, 'orb');
+  assert.equal(DEFAULT_SETTINGS.enablePillComposer, false);
+  assert.equal(DEFAULT_SETTINGS.enableUserBubble, false);
+  assert.equal(DEFAULT_SETTINGS.userBubbleShape, 'default');
+  assert.equal(DEFAULT_SETTINGS.userBubbleLightPreset, 'accent');
+  assert.equal(DEFAULT_SETTINGS.userBubbleLightColor, '#EDF3FD');
+  assert.equal(DEFAULT_SETTINGS.userBubbleLightStrength, 20);
+  assert.equal(DEFAULT_SETTINGS.userBubbleDarkPreset, 'slate');
+  assert.equal(DEFAULT_SETTINGS.userBubbleDarkColor, '#243044');
+  assert.equal(DEFAULT_SETTINGS.userBubbleDarkStrength, 32);
   assert.equal(DEFAULT_SETTINGS.tierBadgeStyle, 'pearl');
 
   const sanitizedInvalid = sanitizeSettings(
-    { enableProfileCard: 'nope', enableFollowup: false, enableVoiceOrb: 'invalid', tierBadgeStyle: 'neon' },
+    {
+      enableProfileCard: 'nope',
+      enableFollowup: false,
+      enableVoiceOrb: 'invalid',
+      voiceVisualMode: 'invalid',
+      enablePillComposer: 'yes',
+      enableUserBubble: 'yes',
+      userBubbleShape: 'oval',
+      userBubbleLightPreset: 'neon',
+      userBubbleLightColor: 'bad-hex',
+      userBubbleLightStrength: true,
+      userBubbleDarkPreset: 'ocean',
+      userBubbleDarkColor: ' #1e293b ',
+      userBubbleDarkStrength: 150,
+      tierBadgeStyle: 'neon',
+    },
     DEFAULT_SETTINGS,
   );
   assert.equal(sanitizedInvalid.enableProfileCard, true);
   assert.equal(sanitizedInvalid.enableFollowup, false);
   assert.equal(sanitizedInvalid.enableVoiceOrb, true);
+  assert.equal(sanitizedInvalid.voiceVisualMode, 'orb');
+  assert.equal(sanitizedInvalid.enablePillComposer, false);
+  assert.equal(sanitizedInvalid.enableUserBubble, false);
+  assert.equal(sanitizedInvalid.userBubbleShape, 'default');
+  assert.equal(sanitizedInvalid.userBubbleLightPreset, 'accent');
+  assert.equal(sanitizedInvalid.userBubbleLightColor, '#EDF3FD');
+  assert.equal(sanitizedInvalid.userBubbleLightStrength, 20);
+  assert.equal(sanitizedInvalid.userBubbleDarkPreset, 'ocean');
+  assert.equal(sanitizedInvalid.userBubbleDarkColor, '#1E293B');
+  assert.equal(sanitizedInvalid.userBubbleDarkStrength, 100);
   assert.equal(sanitizedInvalid.tierBadgeStyle, 'pearl');
 
   const dir = mkdtempSync(join(tmpdir(), 'agy-cmp-prefs-'));
   try {
     const store = createCompanionStore(dir);
     assert.equal(store.getSettings().tierBadgeStyle, 'pearl');
+    assert.equal(store.getSettings().voiceVisualMode, 'orb');
+    assert.equal(store.getSettings().enablePillComposer, false);
+    assert.equal(store.getSettings().enableUserBubble, false);
+    assert.equal(store.getSettings().userBubbleShape, 'default');
 
     const updated = store.updateSettings({
       enableProfileCard: false,
       enableFollowup: true,
       enableVoiceOrb: false,
+      voiceVisualMode: 'ambient',
+      enablePillComposer: true,
+      enableUserBubble: true,
+      userBubbleShape: 'pill',
+      userBubbleLightPreset: 'custom',
+      userBubbleLightColor: '#edf3fd',
+      userBubbleLightStrength: 100,
+      userBubbleDarkPreset: 'plum',
+      userBubbleDarkColor: '#243044',
+      userBubbleDarkStrength: 45,
       tierBadgeStyle: 'tinted',
     });
     assert.equal(updated.enableProfileCard, false);
     assert.equal(updated.enableFollowup, true);
     assert.equal(updated.enableVoiceOrb, false);
+    assert.equal(updated.voiceVisualMode, 'ambient');
+    assert.equal(updated.enablePillComposer, true);
+    assert.equal(updated.enableUserBubble, true);
+    assert.equal(updated.userBubbleShape, 'pill');
+    assert.equal(updated.userBubbleLightPreset, 'custom');
+    assert.equal(updated.userBubbleLightColor, '#EDF3FD');
+    assert.equal(updated.userBubbleLightStrength, 100);
+    assert.equal(updated.userBubbleDarkPreset, 'plum');
+    assert.equal(updated.userBubbleDarkColor, '#243044');
+    assert.equal(updated.userBubbleDarkStrength, 45);
     assert.equal(updated.tierBadgeStyle, 'tinted');
 
     const reloaded = createCompanionStore(dir);
     assert.equal(reloaded.getSettings().enableProfileCard, false);
     assert.equal(reloaded.getSettings().enableFollowup, true);
     assert.equal(reloaded.getSettings().enableVoiceOrb, false);
+    assert.equal(reloaded.getSettings().voiceVisualMode, 'ambient');
+    assert.equal(reloaded.getSettings().enablePillComposer, true);
+    assert.equal(reloaded.getSettings().enableUserBubble, true);
+    assert.equal(reloaded.getSettings().userBubbleShape, 'pill');
+    assert.equal(reloaded.getSettings().userBubbleLightPreset, 'custom');
+    assert.equal(reloaded.getSettings().userBubbleLightColor, '#EDF3FD');
+    assert.equal(reloaded.getSettings().userBubbleLightStrength, 100);
+    assert.equal(reloaded.getSettings().userBubbleDarkPreset, 'plum');
+    assert.equal(reloaded.getSettings().userBubbleDarkStrength, 45);
     assert.equal(reloaded.getSettings().tierBadgeStyle, 'tinted');
   } finally {
     rmSync(dir, { recursive: true, force: true });

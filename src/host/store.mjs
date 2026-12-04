@@ -16,13 +16,43 @@ export const DEFAULT_SETTINGS = {
   enableProfileCard: true,
   enableFollowup: true,
   enableVoiceOrb: true,
+  voiceVisualMode: 'orb', // 'orb' | 'ambient'
+  enablePillComposer: false,
+  enableUserBubble: false,
+  userBubbleShape: 'default', // 'default' | 'pill'
+  userBubbleLightPreset: 'accent', // 'accent' | 'slate' | 'ocean' | 'sage' | 'sand' | 'plum' | 'custom'
+  userBubbleLightColor: '#EDF3FD',
+  userBubbleLightStrength: 20,
+  userBubbleDarkPreset: 'slate',
+  userBubbleDarkColor: '#243044',
+  userBubbleDarkStrength: 32,
   tierBadgeStyle: 'pearl', // 'pearl' | 'tinted'
 };
 
 const ALLOWED_LANGUAGES = new Set(['auto', 'zh-CN', 'zh-TW', 'en', 'ja']);
 const ALLOWED_MODES = new Set(['auto', 'subscription', 'gcp']);
 const ALLOWED_PRICING_MODES = new Set(['standard', 'promo']);
+const ALLOWED_VOICE_VISUAL_MODES = new Set(['orb', 'ambient']);
 const ALLOWED_BADGE_STYLES = new Set(['pearl', 'tinted']);
+const ALLOWED_BUBBLE_PRESETS = new Set(['accent', 'slate', 'ocean', 'sage', 'sand', 'plum', 'custom']);
+const ALLOWED_BUBBLE_SHAPES = new Set(['default', 'pill']);
+
+function sanitizeHexColor(raw, fallback) {
+  const s = typeof raw === 'string' ? raw.trim() : '';
+  return /^#[0-9a-fA-F]{6}$/.test(s) ? s.toUpperCase() : fallback;
+}
+
+function sanitizeBubbleStrength(raw, fallback) {
+  let num = NaN;
+  if (typeof raw === 'number') {
+    num = raw;
+  } else if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (/^-?\d+(\.\d+)?$/.test(trimmed)) num = Number(trimmed);
+  }
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(10, Math.min(100, Math.round(num)));
+}
 
 export function normalizeAccountKey(raw) {
   const cleaned = String(raw || '').trim().toLowerCase();
@@ -53,6 +83,28 @@ export function sanitizeSettings(raw, base = DEFAULT_SETTINGS) {
   if (typeof raw.enableProfileCard === 'boolean') next.enableProfileCard = raw.enableProfileCard;
   if (typeof raw.enableFollowup === 'boolean') next.enableFollowup = raw.enableFollowup;
   if (typeof raw.enableVoiceOrb === 'boolean') next.enableVoiceOrb = raw.enableVoiceOrb;
+  if (typeof raw.enablePillComposer === 'boolean') next.enablePillComposer = raw.enablePillComposer;
+  if (typeof raw.enableUserBubble === 'boolean') next.enableUserBubble = raw.enableUserBubble;
+  if (typeof raw.userBubbleShape === 'string' && ALLOWED_BUBBLE_SHAPES.has(raw.userBubbleShape)) {
+    next.userBubbleShape = raw.userBubbleShape;
+  }
+  if (typeof raw.voiceVisualMode === 'string' && ALLOWED_VOICE_VISUAL_MODES.has(raw.voiceVisualMode)) {
+    next.voiceVisualMode = raw.voiceVisualMode;
+  }
+  if (typeof raw.userBubbleLightPreset === 'string' && ALLOWED_BUBBLE_PRESETS.has(raw.userBubbleLightPreset)) {
+    next.userBubbleLightPreset = raw.userBubbleLightPreset;
+  }
+  next.userBubbleLightColor = sanitizeHexColor(raw.userBubbleLightColor, next.userBubbleLightColor);
+  if (raw.userBubbleLightStrength !== undefined) {
+    next.userBubbleLightStrength = sanitizeBubbleStrength(raw.userBubbleLightStrength, next.userBubbleLightStrength);
+  }
+  if (typeof raw.userBubbleDarkPreset === 'string' && ALLOWED_BUBBLE_PRESETS.has(raw.userBubbleDarkPreset)) {
+    next.userBubbleDarkPreset = raw.userBubbleDarkPreset;
+  }
+  next.userBubbleDarkColor = sanitizeHexColor(raw.userBubbleDarkColor, next.userBubbleDarkColor);
+  if (raw.userBubbleDarkStrength !== undefined) {
+    next.userBubbleDarkStrength = sanitizeBubbleStrength(raw.userBubbleDarkStrength, next.userBubbleDarkStrength);
+  }
   if (typeof raw.tierBadgeStyle === 'string' && ALLOWED_BADGE_STYLES.has(raw.tierBadgeStyle)) {
     next.tierBadgeStyle = raw.tierBadgeStyle;
   }

@@ -3,8 +3,10 @@
   const G = root || (typeof globalThis !== 'undefined' ? globalThis : window);
 
   const ORB_ROOT_TESTID = 'ag-cmp-voice-orb';
+  const AMBIENT_TESTID = 'ag-cmp-voice-ambient';
   const HIDDEN_ATTR = 'data-ag-cmp-voice-hidden';
   const CLEAN_ATTR = 'data-ag-cmp-voice-clean';
+  const AMBIENT_ATTR = 'data-ag-cmp-voice-ambient';
   const POS_STORAGE_KEY = 'ag-cmp:voice-orb-pos:v1';
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const END_BTN_RE =
@@ -612,11 +614,32 @@
     }
   }
 
+  function findConversationView(doc) {
+    if (!doc || typeof doc.querySelectorAll !== 'function') return null;
+    const views = doc.querySelectorAll('[data-testid="conversation-view"]') || [];
+    for (let i = 0; i < views.length; i++) {
+      const cv = views[i];
+      if (!cv || cv.closest?.('.agy-home') || cv.closest?.('[data-testid="subagent-tab-conversation"]')) continue;
+      return cv;
+    }
+    return null;
+  }
+
+  function findComposerAnchor(doc) {
+    if (!doc) return null;
+    return (
+      doc.querySelector?.('[data-testid="agent-input-box"]') ||
+      doc.getElementById?.('antigravity.agentSidePanelInputBox') ||
+      null
+    );
+  }
+
   function createVoiceOrbController(opts = {}) {
     const doc = opts.doc || (typeof document !== 'undefined' ? document : null);
     const win = opts.win || (typeof window !== 'undefined' ? window : G);
     const isDestroyed = typeof opts.isDestroyed === 'function' ? opts.isDestroyed : () => false;
     const getEnabled = typeof opts.getEnabled === 'function' ? opts.getEnabled : () => true;
+    const getVisualMode = typeof opts.getVisualMode === 'function' ? opts.getVisualMode : () => 'orb';
     const getLang = typeof opts.getLang === 'function' ? opts.getLang : () => 'zh-CN';
     const hasRunningTurn = typeof opts.hasRunningTurn === 'function' ? opts.hasRunningTurn : () => false;
 
@@ -629,6 +652,10 @@
     let orbBtnEl = null;
     let canvasEl = null;
     let ctx2d = null;
+    let dotEls = [];
+    let ambientEl = null;
+    let ambientWashEl = null;
+    let ambientCoreEl = null;
     let pillEl = null;
     let statusDotEl = null;
     let statusLblEl = null;
@@ -642,9 +669,20 @@
     let lastFrameTs = 0;
     let animTime = 0;
     let sphereYaw = 0;
+    let dotWavePhase = 0;
+    let ambientBreathPhase = 0;
+    let ambientSpeakPhase = 0;
+    let flowTime = 0;
+    let ripplePhase = 0;
+    let twinklePhase = 0;
     let speakMix = 0;
     let thinkMix = 0;
     let muteMix = 0;
+    let speechImpulse = 0;
+    let speechEnv = 0;
+    let lastStatusSig = '';
+    let posSyncAccum = 0;
+    let lastAmbientPos = null;
 
     let activeCall = null;
     let trackedHostEl = null;
@@ -698,10 +736,45 @@
       };
     }
 
+    function resolveVisualMode() {
+      return getVisualMode() === 'ambient' ? 'ambient' : 'orb';
+    }
+
     function applyRootPosition() {
       if (!rootEl || !rootEl.style) return;
       const vw = Number(win?.innerWidth) || 1280;
       const vh = Number(win?.innerHeight) || 800;
+      if (resolveVisualMode() === 'ambient') {
+        const comp = findComposerAnchor(doc);
+        let rect = null;
+        try {
+          rect = comp?.getBoundingClientRect?.() || null;
+        } catch {
+          rect = null;
+        }
+        const rawLeft =
+          rect && Number.isFinite(rect.left) && Number.isFinite(rect.width) && rect.width > 0
+            ? rect.left + rect.width / 2
+            : vw / 2;
+        const rawTop =
+          rect && Number.isFinite(rect.top) && rect.top > 0
+            ? rect.top - 36
+            : vh - 154;
+        const left = Math.round(Math.max(80, Math.min(vw - 80, rawLeft)));
+        const top = Math.round(Math.max(12, Math.min(vh - 40, rawTop)));
+        if (lastAmbientPos && Math.abs(lastAmbientPos.left - left) <= 2 && Math.abs(lastAmbientPos.top - top) <= 2) {
+          if (pillEl) setAttrIfChanged(pillEl, 'data-side', 'top');
+          return;
+        }
+        lastAmbientPos = { left, top };
+        const nextLeft = `${left}px`;
+        const nextTop = `${top}px`;
+        if (rootEl.style.left !== nextLeft) rootEl.style.left = nextLeft;
+        if (rootEl.style.top !== nextTop) rootEl.style.top = nextTop;
+        if (pillEl) setAttrIfChanged(pillEl, 'data-side', 'top');
+        return;
+      }
+      lastAmbientPos = null;
       const pos = customPos ? clampPos(customPos.left, customPos.top) : clampPos(vw - 124, vh - 210);
       const nextLeft = `${Math.round(pos.left)}px`;
       const nextTop = `${Math.round(pos.top)}px`;
@@ -711,6 +784,63 @@
         const openLeft = pos.left > 290;
         setAttrIfChanged(pillEl, 'data-side', openLeft ? 'left' : 'right');
       }
+    }
+
+    function removeAmbientAura() {
+      doc?.documentElement?.removeAttribute?.(AMBIENT_ATTR);
+      const stale = doc?.querySelectorAll?.(`[data-testid="${AMBIENT_TESTID}"]`) || [];
+      for (let i = 0; i < stale.length; i++) stale[i]?.remove?.();
+      ambientEl?.remove?.();
+      ambientEl = null;
+      ambientWashEl = null;
+      ambientCoreEl = null;
+    }
+
+    function ensureAmbientAura() {
+      if (resolveVisualMode() !== 'ambient' || isDestroyed() || !getEnabled()) {
+        removeAmbientAura();
+        return null;
+      }
+      doc?.documentElement?.setAttribute?.(AMBIENT_ATTR, '1');
+      if (!doc || typeof doc.createElement !== 'function') return null;
+
+      const conv = findConversationView(doc);
+      const targetParent = conv || doc.body;
+      if (!targetParent) return null;
+      const scope = conv ? 'conv' : 'viewport';
+
+      if (!ambientEl) {
+        const stale = doc.querySelectorAll?.(`[data-testid="${AMBIENT_TESTID}"]`) || [];
+        for (let i = 0; i < stale.length; i++) stale[i]?.remove?.();
+
+        const wrap = doc.createElement('div');
+        wrap.className = 'ag-cmp-voice-ambient';
+        wrap.setAttribute('data-testid', AMBIENT_TESTID);
+        wrap.setAttribute('aria-hidden', 'true');
+        markNoTr(wrap);
+
+        const wash = doc.createElement('div');
+        wash.className = 'ag-cmp-voice-ambient-wash';
+        const core = doc.createElement('div');
+        core.className = 'ag-cmp-voice-ambient-core';
+        wrap.appendChild(wash);
+        wrap.appendChild(core);
+
+        ambientEl = wrap;
+        ambientWashEl = wash;
+        ambientCoreEl = core;
+      }
+
+      if (ambientEl.parentElement !== targetParent) {
+        if (scope === 'conv' && typeof targetParent.insertBefore === 'function') {
+          targetParent.insertBefore(ambientEl, targetParent.firstChild || null);
+        } else {
+          targetParent.appendChild?.(ambientEl);
+        }
+      }
+      setAttrIfChanged(ambientEl, 'data-scope', scope);
+      setAttrIfChanged(ambientEl, 'data-mode', currentMode);
+      return ambientEl;
     }
 
     function clearHostMutTimer() {
@@ -840,16 +970,66 @@
       }
     }
 
-    function drawFrame(dtSec) {
-      if (!canvasEl || !ctx2d) return;
-      const cssSize = 96;
-      const dpr = Math.max(1, Math.min(2, Number(win?.devicePixelRatio) || 1));
-      const targetPx = Math.round(cssSize * dpr);
-      if (canvasEl.width !== targetPx || canvasEl.height !== targetPx) {
-        canvasEl.width = targetPx;
-        canvasEl.height = targetPx;
+    function drawAmbientFrame(dtSec, reduced) {
+      const targetEnv = speakMix * (0.45 + 0.55 * speechImpulse);
+      speechImpulse = Math.max(0, speechImpulse - dtSec * 0.72);
+      speechEnv += (targetEnv - speechEnv) * Math.min(1, dtSec * (targetEnv > speechEnv ? 2.4 : 0.95));
+
+      posSyncAccum += dtSec;
+      if (posSyncAccum >= 0.16) {
+        posSyncAccum = 0;
+        applyRootPosition();
       }
 
+      ambientBreathPhase = (ambientBreathPhase + dtSec * (reduced ? 0 : 1.15)) % (Math.PI * 2);
+      ambientSpeakPhase = (ambientSpeakPhase + dtSec * (reduced ? 0 : 1.85)) % (Math.PI * 2);
+      const bCalm = reduced ? 0.5 : 0.5 + 0.5 * Math.sin(ambientBreathPhase);
+      const bSpeak = reduced ? 0.5 : 0.5 + 0.5 * Math.sin(ambientSpeakPhase);
+      const swell = speechEnv * (0.68 + 0.32 * bSpeak);
+      const alive = Math.max(0, Math.min(1, 1 - muteMix));
+
+      if (ambientWashEl?.style) {
+        const washOp = Math.min(0.96, Math.max(0.22, alive * (0.62 + 0.16 * bCalm * (1 - speakMix) + 0.28 * swell + 0.08 * thinkMix) + muteMix * 0.22));
+        const washSX = 1 + (0.025 * bCalm + 0.04 * swell) * alive;
+        const washSY = 1 + (0.045 * bCalm + 0.1 * swell + 0.04 * thinkMix) * alive;
+        const washDY = -((2 * bCalm + 6 * swell) * alive);
+        ambientWashEl.style.opacity = washOp.toFixed(3);
+        ambientWashEl.style.transform = `translate3d(0, ${washDY.toFixed(2)}px, 0) scale(${washSX.toFixed(3)}, ${washSY.toFixed(3)})`;
+      }
+
+      if (ambientCoreEl?.style) {
+        const coreOp = Math.min(0.96, Math.max(0.16, alive * (0.48 + 0.18 * bCalm * (1 - speakMix) + 0.36 * swell + 0.1 * thinkMix) + muteMix * 0.16));
+        const coreSX = 1 + (0.03 * bCalm + 0.055 * swell) * alive;
+        const coreSY = 1 + (0.06 * bCalm + 0.15 * swell + 0.05 * thinkMix) * alive;
+        const coreDY = -((2.5 * bCalm + 9 * swell) * alive);
+        ambientCoreEl.style.opacity = coreOp.toFixed(3);
+        ambientCoreEl.style.transform = `translate3d(0, ${coreDY.toFixed(2)}px, 0) scale(${coreSX.toFixed(3)}, ${coreSY.toFixed(3)})`;
+      }
+
+      if (dotEls.length > 0) {
+        const dotFreq = 1.9 + 1.15 * speakMix + 0.4 * thinkMix;
+        dotWavePhase = (dotWavePhase + dtSec * (reduced ? 0 : dotFreq)) % (Math.PI * 2);
+        const amp = 1.25 + 0.95 * speakMix * (0.7 + 0.3 * speechEnv) + 0.25 * thinkMix;
+        const quiet = muteMix > 0.6 || reduced;
+        for (let i = 0; i < dotEls.length; i++) {
+          const d = dotEls[i];
+          if (!d?.style) continue;
+          if (quiet) {
+            d.style.transform = 'translate3d(0, 0px, 0) scale(0.93)';
+            d.style.opacity = muteMix > 0.6 ? '0.48' : '0.84';
+          } else {
+            const w = Math.sin(dotWavePhase - i * 0.88);
+            const dy = (w * amp).toFixed(2);
+            const sc = (0.93 + 0.14 * (0.5 + 0.5 * w)).toFixed(3);
+            const op = (0.76 + 0.22 * (0.5 + 0.5 * w)).toFixed(3);
+            d.style.transform = `translate3d(0, ${dy}px, 0) scale(${sc})`;
+            d.style.opacity = op;
+          }
+        }
+      }
+    }
+
+    function drawFrame(dtSec) {
       const reduced = Boolean(win?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
       const tSpeaking = currentMode === 'speaking' ? 1 : 0;
       const tThink = currentMode === 'thinking' ? 1 : 0;
@@ -861,6 +1041,20 @@
 
       animTime += dtSec * (reduced ? 0.12 : 1);
       const t = animTime;
+
+      if (resolveVisualMode() === 'ambient') {
+        drawAmbientFrame(dtSec, reduced);
+        return;
+      }
+
+      if (!canvasEl || !ctx2d) return;
+      const cssSize = 96;
+      const dpr = Math.max(1, Math.min(2, Number(win?.devicePixelRatio) || 1));
+      const targetPx = Math.round(cssSize * dpr);
+      if (canvasEl.width !== targetPx || canvasEl.height !== targetPx) {
+        canvasEl.width = targetPx;
+        canvasEl.height = targetPx;
+      }
       // Non-uniform fluid angular momentum surge so rotation feels buoyant rather than mechanical.
       const surge = reduced ? 1 : 1 + 0.36 * Math.sin(t * 0.37) + 0.22 * Math.cos(t * 0.61 + 1.1);
       sphereYaw =
@@ -907,17 +1101,20 @@
       const curlAmp = reduced ? 0 : 0.14 + 0.11 * speakMix + 0.09 * thinkMix;
       const radialAmp = reduced ? 0 : 0.02 + 0.048 * speakMix + 0.018 * thinkMix;
       const flowSpeed = 1 + 0.45 * speakMix + 0.35 * thinkMix;
+      flowTime += dtSec * (reduced ? 0.12 : flowSpeed);
+      ripplePhase = (ripplePhase + dtSec * (reduced ? 0 : 1.8 + 1.7 * speakMix)) % (Math.PI * 2);
+      twinklePhase = (twinklePhase + dtSec * (reduced ? 0 : 1.6 + 1.4 * speakMix)) % (Math.PI * 2);
 
       for (let i = 0; i < particles.length; i++) {
         const pt = particles[i];
         // Divergence-free tangential surface curl flow + normalized projection keeps silhouette cleanly spherical.
-        const du = curlAmp * Math.sin(t * pt.freqA * flowSpeed + pt.sy * 2.9 + pt.phi);
-        const dv = curlAmp * Math.cos(t * pt.freqB * flowSpeed - pt.sx * 2.7 + pt.tone * 6.283);
+        const du = curlAmp * Math.sin(flowTime * pt.freqA + pt.sy * 2.9 + pt.phi);
+        const dv = curlAmp * Math.cos(flowTime * pt.freqB - pt.sx * 2.7 + pt.tone * 6.283);
         const cx0 = pt.sx + pt.ux * du + pt.vx * dv;
         const cy0 = pt.sy + pt.uy * du + pt.vy * dv;
         const cz0 = pt.sz + pt.uz * du + pt.vz * dv;
         const cInv = 1 / (Math.hypot(cx0, cy0, cz0) || 1);
-        const wave = reduced ? 1 : 1 + radialAmp * Math.sin(t * (1.8 + 1.7 * speakMix) + cx0 * 2.3 - cy0 * 1.9 + pt.phi * 0.4);
+        const wave = reduced ? 1 : 1 + radialAmp * Math.sin(ripplePhase + cx0 * 2.3 - cy0 * 1.9 + pt.phi * 0.4);
         const sx = cx0 * cInv * wave;
         const sy = cy0 * cInv * wave;
         const sz = cz0 * cInv * wave;
@@ -936,7 +1133,7 @@
         const depthNorm = Math.max(0, Math.min(1, (rz + 1.08) / 2.16));
         const crest = 0.5 + 0.5 * (rx * fdx + ry * fdy + rz * fdz);
         const focus = depthNorm * 0.6 + crest * 0.4;
-        const twinkle = reduced ? 1 : 0.86 + 0.14 * Math.sin(t * (1.6 + 1.4 * speakMix) + pt.phi * 1.3);
+        const twinkle = reduced ? 1 : 0.86 + 0.14 * Math.sin(twinklePhase + pt.phi * 1.3);
 
         // Delicate hierarchy: sparse crisp anchor nodes + airy translucent gossamer dust inside open sphere.
         const prominence = pt.anchor ? focus * 0.92 + 0.08 : focus * 0.34;
@@ -1081,6 +1278,19 @@
       canvas.height = 96;
       orbBtn.appendChild(canvas);
 
+      const dotsWrap = doc.createElement('span');
+      dotsWrap.className = 'ag-cmp-voice-dots';
+      dotsWrap.setAttribute('data-testid', 'ag-cmp-voice-dots');
+      dotsWrap.setAttribute('aria-hidden', 'true');
+      const createdDots = [];
+      for (let dIdx = 0; dIdx < 3; dIdx++) {
+        const dEl = doc.createElement('span');
+        dEl.className = 'ag-cmp-voice-wave-dot';
+        dotsWrap.appendChild(dEl);
+        createdDots.push(dEl);
+      }
+      orbBtn.appendChild(dotsWrap);
+
       const pill = doc.createElement('div');
       pill.className = 'ag-cmp-voice-pill';
       pill.setAttribute('data-testid', 'ag-cmp-voice-pill');
@@ -1167,7 +1377,7 @@
       });
 
       orbBtn.addEventListener('pointerdown', (ev) => {
-        if (ev.button !== 0) return;
+        if (ev.button !== 0 || resolveVisualMode() === 'ambient') return;
         clearSuppressClickTimer();
         suppressNextClick = false;
         const rect = rootNode.getBoundingClientRect?.() || { left: 100, top: 100 };
@@ -1237,6 +1447,7 @@
       rootEl = rootNode;
       orbBtnEl = orbBtn;
       canvasEl = canvas;
+      dotEls = createdDots;
       try {
         ctx2d = canvas.getContext?.('2d') || null;
       } catch {
@@ -1262,6 +1473,7 @@
       clearSuppressClickTimer();
       clearUnmountGraceTimer();
       restoreTrackedHost();
+      removeAmbientAura();
       if (rootEl) {
         if (rootEl._onPointerMove) win?.removeEventListener?.('pointermove', rootEl._onPointerMove);
         if (rootEl._onPointerUp) {
@@ -1274,6 +1486,7 @@
       orbBtnEl = null;
       canvasEl = null;
       ctx2d = null;
+      dotEls = [];
       pillEl = null;
       statusDotEl = null;
       statusLblEl = null;
@@ -1291,6 +1504,17 @@
       showNativeBar = false;
       renderedMicMuted = null;
       renderedSpeakerMuted = null;
+      speechImpulse = 0;
+      speechEnv = 0;
+      dotWavePhase = 0;
+      ambientBreathPhase = 0;
+      ambientSpeakPhase = 0;
+      flowTime = 0;
+      ripplePhase = 0;
+      twinklePhase = 0;
+      lastStatusSig = '';
+      posSyncAccum = 0;
+      lastAmbientPos = null;
     }
 
     function sync() {
@@ -1373,7 +1597,16 @@
             isMuted: Boolean(detected?.isMuted),
           });
 
+      const visualMode = resolveVisualMode();
+      setAttrIfChanged(orbNode, 'data-visual', visualMode);
       setAttrIfChanged(orbNode, 'data-mode', currentMode);
+      const statusSig = activeCall ? `${activeCall.speakerLabel || ''}|${activeCall.statusText || ''}` : '';
+      if (currentMode === 'speaking' && statusSig && statusSig !== lastStatusSig) {
+        speechImpulse = 1;
+      }
+      lastStatusSig = statusSig;
+      ensureAmbientAura();
+
       const txt = getText();
       setAttrIfChanged(orbBtnEl, 'aria-label', txt.voiceOrbTitle || 'Voice call');
       if (statusLblEl) {
@@ -1437,6 +1670,8 @@
       isCallActive: () => Boolean(activeCall || (trackedHostEl && trackedHostEl.isConnected)),
       getDebugState: () => ({
         active: Boolean(rootEl && rootEl.isConnected),
+        visualMode: resolveVisualMode(),
+        ambientMounted: Boolean(ambientEl && ambientEl.isConnected),
         mode: currentMode,
         previewMode,
         showNativeBar,
@@ -1450,8 +1685,10 @@
 
   const api = {
     ORB_ROOT_TESTID,
+    AMBIENT_TESTID,
     HIDDEN_ATTR,
     CLEAN_ATTR,
+    AMBIENT_ATTR,
     findVoiceCallBar,
     deriveVoiceMode,
     createOrbParticles,

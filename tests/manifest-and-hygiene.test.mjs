@@ -78,6 +78,7 @@ test('open-source hygiene: no personal paths, personal emails, or legacy obsidia
     // (allow only explicit read-only coexistence/theme selectors).
     const stripped = text
       .replaceAll('ag-prism-sidebar-profile-card', '')
+      .replaceAll('ag-cs-conv-aura-host', '')
       .replaceAll('data-ag-cs-theme', '')
       .replaceAll('data-ag-cs-lang', '')
       .replaceAll('data-ag-cs-sidebar-compact', '')
